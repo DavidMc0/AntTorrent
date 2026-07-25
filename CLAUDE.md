@@ -1,0 +1,148 @@
+# AntTorrent — Persistent project context for Claude Code
+
+Read this file at the start of every session. It orients you; it is not the spec.
+
+## Source of truth
+
+**`docs/SPECIFICATION.md` (currently v1.1) is the single source of truth.** It
+supersedes every earlier spec — including the v0.4 `.docx`, any plan document in
+`docs/`, and anything stated in a previous conversation. Read it before making
+changes. Sections 2 (Architecture), 5 (Repository map) and 6 (Build phases) are
+the ones you will need most often.
+
+Two conventions in that document, both binding:
+- `⛔` / `ℹ Resolved` — settled. Treat as fact; do not re-derive or re-litigate.
+- `⚠ Open question` — unresolved. Surface to the project owner; do not assume an
+  answer.
+
+`docs/phase2-plan.md` predates v1.0 and is superseded. Ignore it.
+
+## What this project is
+
+A desktop BitTorrent client with Autonomi permanent archival, node earnings, and
+decentralised discovery layered on top. Familiar torrent UX first; Autonomi
+features are additive and optional.
+
+## Repository state — read before touching the frontend
+
+**This working directory is still an ant-ui fork (Nuxt 3 + Tailwind). That is not
+the target architecture.** Per §5.0a, the base repository becomes **VueTorrent**
+(Vite + Vue 3 + **Vuetify 3**), with ant-ui's `src-tauri/` ported onto it.
+Re-parenting is the next action and must happen before Phase 2c.
+
+Consequences for right now:
+- Do **not** build new frontend code in this tree — it would be written against
+  Nuxt and immediately discarded. `stores/sidecars.ts` and the `app.vue` sidecar
+  wiring are already marked for rebuild in Phase 3.
+- Do **not** try to graft VueTorrent's Vite SPA into Nuxt. That is the dead end
+  §5.0a exists to prevent.
+- All new UI is **Vuetify 3**. There is no Tailwind in the target project, despite
+  `tailwind.config.cjs` existing here today.
+- Rust work in `src-tauri/` **is** the keeper — it re-parents unchanged.
+
+## Build status
+
+Phases 1, 1.5, 2a, 2b complete. Next: re-parenting (§5.0a), then Phase 2c.
+
+Six decisions are blocking, listed in the BUILD STATUS table at the top of the
+spec. The two most likely to bite: **the ant daemon reports no earnings data at
+all** (§7.10), and the beacon may not share the content upload's payment batch
+(§4.4). Do not build against either assumption.
+
+## The three-backend architecture — NEVER cross these boundaries
+
+1. **qBittorrent Web API** at `localhost:18080` — ALL torrent data. Always read
+   the resolved port via `invoke('get_qbit_port')`; never hardcode it. Accessed
+   only from VueTorrent's existing qBittorrent service layer. Never call it from
+   Rust (the readiness probe in `qbit_ops.rs` is the sole exception).
+2. **Tauri `invoke()` bridge** — ALL Autonomi operations: upload, nodes,
+   discovery, EBR, wallet. Never use it for torrent data.
+3. **x0xd REST/SSE** at a dynamic port (read from its `api.port` file) — ALL
+   gossip. Called only from `x0x_ops.rs` in Rust, never from Vue. Phase 9b.
+
+Pinia stores consume from one backend only. Never mix sources in a store.
+
+## Sidecars
+
+| Bundled name | Binary | Required? | Wired? |
+|---|---|---|---|
+| `qbittorrent` | qBittorrent 5.2.2 | Core | Yes (Phase 2b) |
+| `ant` | ant daemon 0.2.9 | Core | Yes (pre-existing) |
+| `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
+| — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
+
+**Sidecar base names are platform-neutral.** `externalBin` resolves
+`binaries/<name>-<target-triple>` from one entry across all platforms, so the
+torrent sidecar is `qbittorrent` everywhere — never `qbittorrent-nox`, even on
+Linux. Earlier spec revisions used that name wrongly throughout; v1.1 removed it.
+
+On quit: qBittorrent is killed, `ant` is deliberately left running (nodes keep
+earning). Do not "fix" that asymmetry.
+
+## Windows dev environment — hard-won, do not re-derive
+
+Dev platform is Windows 11. Windows is the POC target; Linux/macOS are post-POC.
+
+- **No `qbittorrent-nox` exists for Windows.** Use `qbittorrent.exe` with
+  `--profile=<dir>`; `General\StartMinimized=true` suppresses the window.
+- **The ini lands one folder deeper than you expect:**
+  `<profile>\qBittorrent\config\qBittorrent.ini` — an extra `qBittorrent\` layer
+  from the default `--configuration` name.
+- **`WebUI\Enabled=true` is mandatory.** Without it qBittorrent binds no HTTP
+  port at all and logs only `(C) WebUI: Credentials are not set`. Silent failure.
+- **qBittorrent does not use bcrypt** and does not read a hash from
+  `WebUI\Password`. That combination fails silently. It wants
+  `WebUI\Password_PBKDF2="@ByteArray(<b64 16-byte salt>:<b64 64-byte hash>)"` —
+  PBKDF2-HMAC-SHA512, 100,000 iterations.
+- **`WebUI\LocalHostAuth=false` is rejected** (§5.0b). It removes authentication
+  for every local process. Do not reintroduce it, and do not remove the
+  credential plumbing. The password is a UUID4 generated once per profile, hashed
+  into the ini, with the plaintext persisted to `AppConfig.qbit_webui_password`
+  so `get_qbit_credentials` can return it — the hash is not reversible.
+- **PowerShell 5.1 needs a UTF-8 BOM** on any script containing em dashes, or it
+  fails to parse. All `scripts/download-sidecar*.ps1` carry one.
+- **NSIS silent extraction:** `qbittorrent_<ver>_x64_setup.exe /S /D=<dir>` —
+  `/D` last, unquoted, absolute. Do not use the PortableApps `.paf.exe` build.
+
+## Certificate handling — do not deviate
+
+The pin certificate is ALWAYS uploaded as a separate standalone chunk AFTER the
+main content upload completes, via `chunk_put`. Never bundled into the content
+directory. There is exactly one certificate per pin. Applies throughout
+Phases 4–9. Certificate construction and signing land in Phase 9b, not Phase 6.
+
+## Documentation lookups
+
+Autonomi **2.0 is canonical**. The only sources of truth are the WithAutonomi
+GitHub org and docs.autonomi.com. Ignore `maidsafe/autonomi`, Safe Network-era
+material, `antctl`, `sn_*` crates, and CRDT registers, even when search results
+or prior knowledge suggest them.
+
+**Date heuristic:** any Autonomi artifact — app, tool release, forum post,
+tutorial — dated before roughly **April 2026** is 1.0-era by default and must be
+re-validated. Check what a release *links against*, not just whether the repo is
+alive.
+
+Every docs.autonomi.com page is available as Markdown by appending `.md`, and a
+complete `llms.txt` index exists — fetch those rather than scraping HTML. Install
+the official Autonomi Developer Skill if it is not already present.
+
+Use context7 for current docs before writing code against: Tauri 2, ant-core /
+Autonomi SDK, Vue 3, Vuetify 3, WalletConnect AppKit (reown-com/appkit).
+
+## Canonical repositories
+
+- **Target base repo:** https://github.com/VueTorrent/VueTorrent
+- **Rust backend + wallet source:** https://github.com/WithAutonomi/ant-ui
+- **ant daemon binaries:** https://github.com/WithAutonomi/ant-client/releases
+- **x0x binaries:** https://github.com/saorsa-labs/x0x/releases
+- **qBittorrent binaries:** https://github.com/qbittorrent/qBittorrent/releases
+  (pin a version — never `latest`)
+- **Autonomi docs:** https://docs.autonomi.com/developers
+
+## Testing
+
+All Phase 6–9 testing runs against **Autonomi mainnet** with real ANT. The alpha
+test network was retired; there is no free environment. Test artifacts are tiny
+(beacons 37–49 bytes, certificates a few hundred), so keep a small ANT balance
+and always keep the cost-estimate call in the loop so no test upload is unbounded.

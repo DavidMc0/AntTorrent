@@ -1,10 +1,13 @@
 mod autonomi_ops;
 mod config;
 mod datamap_backup;
+mod qbit_ops;
+mod sidecar;
 mod updater_channel;
 
 use autonomi_ops::AutonomiState;
 use config::{AppConfig, FileMetaResult, UploadHistory, UploadHistoryEntry};
+use qbit_ops::QbitState;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -849,6 +852,7 @@ pub fn run() {
         .manage(Arc::new(SseState::new()))
         .manage(updater_channel::UpdaterChannelState::new())
         .manage(DeepLinkState::default())
+        .manage(QbitState::default())
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -926,7 +930,22 @@ pub fn run() {
             updater_channel::check_for_update_custom,
             updater_channel::install_pending_update,
             updater_channel::cancel_pending_install,
+            qbit_ops::ensure_qbittorrent_running,
+            qbit_ops::get_qbit_port,
+            qbit_ops::get_qbit_credentials,
+            qbit_ops::stop_qbittorrent,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // qbittorrent is intentionally killed on exit; `ant` is left
+            // out of this hook on purpose — its daemon survives app close
+            // by design (nodes keep earning), and that behavior must not
+            // change.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<QbitState>() {
+                    qbit_ops::stop_qbittorrent_internal(&state);
+                }
+            }
+        });
 }

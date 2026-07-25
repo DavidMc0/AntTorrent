@@ -35,6 +35,20 @@ pub struct AppConfig {
     /// English if it doesn't match a shipped locale.
     #[serde(default)]
     pub i18n_locale: Option<String>,
+    /// Last-resolved qBittorrent WebUI port (8080, falling back through
+    /// 8081-8083 if taken — see `qbit_ops::resolve_free_port`). Persisted so
+    /// `ensure_qbittorrent_running` can probe the right port on the next
+    /// launch instead of always assuming 8080.
+    #[serde(default = "default_qbit_webui_port")]
+    pub qbit_webui_port: u16,
+    /// Plaintext qBittorrent WebUI password, generated once (UUID4) on first
+    /// sidecar launch and persisted here so `get_qbit_credentials` can hand
+    /// it to the frontend on every call — the ini only ever stores the
+    /// PBKDF2 hash, which isn't reversible. Same plaintext-secret-in-config
+    /// pattern already used by `indelible_api_key` above; this file is
+    /// already the local trust boundary for this app's other secrets.
+    #[serde(default)]
+    pub qbit_webui_password: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +100,10 @@ fn default_upload_concurrency() -> u32 {
     1
 }
 
+fn default_qbit_webui_port() -> u16 {
+    8080
+}
+
 fn default_daemon_url() -> String {
     // Try to discover the daemon port from the port file
     if let Some(url) = discover_daemon_url() {
@@ -133,6 +151,8 @@ impl Default for AppConfig {
             upload_concurrency: default_upload_concurrency(),
             prerelease_channel: false,
             i18n_locale: None,
+            qbit_webui_port: default_qbit_webui_port(),
+            qbit_webui_password: None,
         }
     }
 }

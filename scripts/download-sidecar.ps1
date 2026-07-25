@@ -1,4 +1,4 @@
-# Download a prebuilt ant daemon sidecar from the WithAutonomi/ant-client
+﻿# Download a prebuilt ant daemon sidecar from the WithAutonomi/ant-client
 # GitHub releases and place it where Tauri expects it. Mirrors the
 # `download ant daemon sidecar` step in .github/workflows/release.yml so
 # that building from source works without cloning ant-client too.

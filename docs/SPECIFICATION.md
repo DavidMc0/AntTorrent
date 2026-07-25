@@ -1,0 +1,1089 @@
+# AntTorrent — Product Specification
+
+**Version 1.1** · BitTorrent client with permanent Autonomi archival, node-based earnings, decentralised discovery, and chain healing.
+
+| Field | Value |
+|---|---|
+| Version | **1.1** — Reconciliation pass against the actual Phase 2a/2b codebase. Corrections, all evidenced in the repo: the `qbittorrent-nox` name is replaced by "the qBittorrent sidecar" throughout, with the bundled sidecar base name fixed at `qbittorrent` (no upstream nox build exists for Windows, and the base name must stay platform-neutral or `externalBin` breaks). §9.3's ant daemon node-endpoint question is **resolved** — the REST surface exists and is already implemented in ant-ui's `utils/daemon-api.ts`; §7.7's command table is rewritten to match it. A new **resolved** note records that the daemon exposes **no earnings data at all**, which makes the earnings source an open product decision (§7.10). §2.2 vs §5.3 contradiction over `node_ops.rs` resolved in favour of "port and extend" — ant-ui already ships a complete node implementation. §4.6's `/v1/files/cost` REST reference removed; cost estimation is SDK-side. §5.0a gains a product-identity/updater migration step. New open questions raised but deliberately **not** answered: beacon payment batching (§4.4), BEP 44 availability (§9.5), and the 18080 migration path plus the foreign-qBittorrent adoption bug it exposes (§6). |
+| Status | Development-ready. Phases 1, 1.5, 2a, 2b complete. |
+| Prepared | 17 June 2026 · v0.9 revision 7 July 2026 · v1.0 revision 25 July 2026 · **v1.1 revision 25 July 2026** |
+| Audience | Claude Code / AI-assisted development |
+| Licence | All source projects GPL-3.0 (x0x is MIT/Apache-2.0) — confirm compatibility before release |
+
+> **BUILD STATUS — read this first.**
+> **Phase 1** (manual proof of concept) — COMPLETE.
+> **Phase 1.5** (beacon addressing validation) — COMPLETE AND PASSED on Autonomi mainnet, June 2026. `BLAKE3(payload_bytes)` matches the network chunk address exactly for raw chunks written with `ant chunk put`. Raw chunks are retrieved with `ant chunk get`, **not** the file/DataMap download path.
+> **Phase 2a** (sidecar binary acquisition) — COMPLETE. `ant` 0.2.9, qBittorrent 5.2.2, `x0xd` 0.27.0 acquired and verified running standalone.
+> **Phase 2b** (qBittorrent sidecar lifecycle) — COMPLETE and verified end-to-end, including crash/orphan adoption by PID.
+> **NEXT ACTION:** the repository re-parenting described in **§5.0a**, then Phase 2c.
+>
+> **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
+> | Decision | §  | Needed before |
+> |---|---|---|
+> | Earnings data source (metrics port vs on-chain delta) — the daemon reports none | §7.10 | Phase 7 briefing |
+> | Does the beacon really share the content upload's payment batch? | §4.4 | Phase 6 UX copy |
+> | 18080 migration path — the constant change alone is a no-op on existing installs | §6 | Phase 2c |
+> | AntTorrent can adopt and then kill the user's own qBittorrent | §6 | Phase 2c |
+> | Typed `node_ops.rs` commands, or keep ant-ui's generic `daemon_request` proxy? | §7.7 | Phase 7 |
+> | Does qBittorrent's Web API expose BEP 44 mutable put? (expected: no) | §9.5 | Phase 9b |
+
+---
+
+_Developed through iterative design conversation using Claude (Anthropic)._
+
+## How to Use This Document
+
+This specification is written to be read directly by Claude Code. From v1.0 it is a Markdown file — keep it in the repository (`docs/SPECIFICATION.md` is a sensible location) so Claude Code can open it with `view` instead of having sections pasted into chat, and so revisions diff properly in git.
+
+Work through the build phases in Section 6 in order. Share the relevant phase section at the start of each Claude Code session. **Sections 2 (Architecture) and 5 (Repository map) should be treated as persistent context throughout** — the short-form versions of both belong in `CLAUDE.md`, which Claude Code reads automatically every session.
+
+> ✅ **Claude Code — step zero, before anything else.** Install the official **Autonomi Developer Skill** for Claude Code (see docs.autonomi.com → Developers). It provides a verified, current guide to Autonomi 2.0 APIs and prevents falling back on stale 1.0 knowledge. Note also that every docs.autonomi.com page is available as Markdown by appending `.md` to the URL, and a complete `llms.txt` index exists — fetch those rather than scraping HTML.
+
+The document is organised as follows:
+- Section 1 — Vision: the product concept and user story
+- Section 2 — Architecture: the complete technical stack and how the pieces connect
+- Section 3 — User Experience: every screen, panel, and interaction
+- Section 4 — File handling: upload logic including pin certificate and beacon blob
+- Section 5 — Repository map: which files come from where, what is new, what is modified. **§5.0a (repository re-parenting) and §5.0b (WebUI auth) are settled decisions — read both before writing code.**
+- Section 6 — Build phases: the recommended development sequence with per-phase Claude Code briefs
+- Section 7 — Node management: the Autonomi node runner and earnings featureset
+- Section 8 — Discovery layer: append-chain index with chain healing, x0x gossip, infohash beacon, certificate design, attack resilience. EBR deferred to post-POC (§8.2–8.4); adjacent options recorded in §8.11.
+- Section 9 — Outstanding questions: decisions needed before or during build
+- Section 10 — Glossary: definitions for all technical terms
+
+> ⛔ **Claude Code — important.** `⚠ Open question` callouts are unresolved decisions. Do not make assumptions about them — surface them to the project owner before proceeding past the phase where they appear. `ℹ Resolved` callouts record decisions already settled empirically; treat them as fact and do not re-litigate them.
+
+> ✅ **Claude Code — tip.** `✅` callouts are specific guidance for AI-assisted development — read them before starting the relevant task.
+
+## 1. Vision and Purpose
+
+### 1.1 The product
+
+AntTorrent is a desktop BitTorrent client with three capabilities layered on top of familiar torrent functionality:
+- Permanent archival — the ability to pin any completed download to the Autonomi decentralised storage network, where it will exist permanently, content-addressed, and retrievable by anyone with the address.
+- Node-based earnings — the ability to run one or more Autonomi network nodes from within the same application, earning ANT tokens as rewards for contributing storage and bandwidth to the network.
+- Decentralised discovery — every pin automatically writes a community index entry, a gossip announcement, and a fast-lookup beacon, so other users can discover and verify Autonomi availability without central infrastructure.
+
+These features form a self-sustaining loop: users run nodes to earn ANT, use those earnings to pin files, and every pin enriches a shared discovery network that benefits the whole community.
+
+> ℹ Note (v0.9): 'Permanent' throughout this document means designed to persist for the life of the Autonomi network under its pay-once storage model — an architectural property of the network, not a contractual guarantee AntTorrent can make. Keep that framing in user-facing and marketing copy before public release. (The §4.6 privacy notice already handles the irreversibility angle correctly.)
+
+### 1.2 The target user
+
+The target user is someone already comfortable with qBittorrent, uTorrent, or Transmission who has never heard of Autonomi. The application must feel immediately and completely familiar to them. The torrent workflow — adding a magnet, watching a download, seeding — must be identical to what they already know.
+
+Autonomi features are additive and optional. A user can ignore the Autonomi column, never connect a wallet, never run a node, and still have a fully functional torrent client. The three new capability layers — permanent archival, node-based earnings, and community discovery — reveal themselves naturally as users become curious, in roughly that order.
+
+### 1.3 The core user stories
+
+1. I downloaded a file from BitTorrent. I want it to exist permanently even when all seeders disappear. I click 'Pin to Autonomi', confirm the cost, and it is preserved for the life of the network.
+2. I want to earn some ANT tokens passively. I go to the Nodes tab, click 'Add node', and my machine starts contributing to the Autonomi network. My wallet balance grows over time.
+3. After running nodes for a few weeks, I have enough ANT to pin a file without buying any tokens. The loop is complete.
+4. I find a torrent with zero seeders. AntTorrent checks automatically — the beacon confirms something exists, then reads the per-infohash register and returns the Autonomi content address directly. I retrieve the file without seeders and without manual searching.
+5. I share a torrent with a friend who uses AntTorrent. They open the magnet link, the app checks the beacon and register, finds the permanent copy, and they can download it from Autonomi even though I'm offline.
+
+> ℹ Note (v0.9): POC scope: until Phase 9a (per-infohash EBR register) ships, third-party address resolution relies on x0x gossip (requires online peers) or full chain traversal (O(n) walk). The beacon gives a fast, reliable yes/no but never carries an address. The last two user stories above are therefore PARTIAL in the POC — set expectations accordingly in UI copy and testing.
+
+## 2. Technical Architecture
+
+### 2.1 One app, three engines, one communications layer
+
+AntTorrent is a single native desktop application distributed as a standard installer (.exe / .dmg / .AppImage). The user installs one thing and sees one application. Internally it manages four background processes — three core engines on which the app depends, and one communications sidecar that enhances discovery but degrades gracefully if unavailable:
+
+| Binary | Role | How managed | Required? |
+|---|---|---|---|
+| qBittorrent (bundled as `qbittorrent`) | BitTorrent client. Handles all P2P downloading, seeding, tracker communication. Run windowless via `General\StartMinimized=true`, not via a headless build — see the naming note below. | Tauri sidecar — auto-started on app launch, killed on quit | Core — app cannot function without it |
+| ant (from ant-client) | Manages Autonomi network connectivity, node process lifecycle, exposes REST API on localhost for node ops. | Tauri sidecar — auto-started on app launch, killed on quit | Core — upload and nodes require it |
+| antnode (from ant-node) | The actual P2P storage node binary. One or more instances run per user node. Managed by the ant daemon. | Child process of ant daemon — started/stopped via daemon REST API | Optional — only when user runs nodes |
+| x0xd (from x0x) | Post-quantum gossip network daemon. Enables real-time discovery: publishing and receiving pin announcements. Falls back gracefully if unavailable. | Tauri sidecar — auto-started on app launch, killed on quit | Optional — discovery degrades to DHT fallback without it |
+
+None of these binaries are ever visible to the user. They are implementation details. The user interacts only with the Vue frontend.
+
+> ℹ Note: x0xd is a communications layer, not a core engine. If x0xd fails to start or is unavailable on a platform, AntTorrent must still function fully for torrenting, pinning, and node management. Discovery features degrade gracefully: the DHT BEP 44 tip fallback and manual chain traversal remain available. Never block the main app flow on x0xd availability.
+
+### 2.2 The full stack
+
+| Layer | Technology | Source |
+|---|---|---|
+| Desktop shell | Tauri 2 (Rust) | ant-ui — taken wholesale |
+| Torrent UI & logic | VueTorrent (Vite + Vue 3 + TypeScript + **Vuetify 3** + Pinia) | VueTorrent — forked; this is the base repository |
+| Autonomi file ops | ant-core Rust SDK (autonomi_ops.rs) | ant-ui — ported, extended |
+| EBR mutable pointer layer | ant-core chunk_put/chunk_exists + ebr_ops.rs | New — implements community tip register, per-infohash open registers, and app update register using pure chunk primitives |
+| Autonomi discovery ops | ant-core chunk API + discovery_ops.rs | New — written from scratch |
+| Node management ops | ant daemon REST API + node_ops.rs | ant-ui — ported, extended |
+| Gossip / discovery comms | x0x REST + SSE API (x0x_ops.rs) | New — x0xd sidecar + thin Rust wrapper |
+| Wallet connection | WalletConnect / AppKit (Reown) | ant-ui — taken wholesale |
+| State management | Pinia stores | ant-ui patterns + VueTorrent patterns |
+| Torrent sidecar | qBittorrent (bundled as `qbittorrent`) | qBittorrent project — binary only, via download script |
+| Autonomi sidecar | ant binary | ant-client — binary only, via download script |
+| Gossip sidecar | x0xd binary | x0x project — binary only, via download script |
+| Node binary | antnode | ant-node — managed by ant daemon, not a direct Tauri sidecar |
+
+### 2.3 Frontend communication — three local APIs
+
+This is the most important architectural fact for Claude Code to hold in mind throughout the project. The app communicates with three distinct local APIs, each with a strictly defined role:
+
+> ⛔ Claude Code — important: THREE local APIs — never cross the boundaries: (1) qBittorrent REST API at localhost:18080 (dynamic — always read the resolved port via `invoke('get_qbit_port')`) — ALL torrent data. Only accessed from qbittorrentApi.ts. Never call this from Rust. (2) Tauri invoke() bridge — ALL Autonomi operations (upload, nodes, discovery, wallet). Only accessed from autonomiService.ts / nodeService.ts / discoveryService.ts. Never call Tauri invoke for torrent data. (3) x0xd REST/SSE API at localhost:12700 — ALL gossip operations. Only called from the Rust backend (x0x_ops.rs), never directly from the Vue frontend. The Vue frontend subscribes to x0x events via the Tauri invoke bridge, which proxies the x0xd SSE stream.
+
+The Vue layer never communicates with x0xd directly. All x0x interactions are proxied through Tauri invoke commands in x0x_ops.rs. This keeps the frontend's two-backend model clean: qBit REST for torrent data, Tauri invoke for everything Autonomi-related including discovery.
+
+Pinia stores consume from one source only — a store should never mix data from different backends.
+
+### 2.4 The sidecar pattern
+
+Tauri's sidecar feature bundles external binaries inside the installer and manages them as child processes. AntTorrent uses this for three binaries:
+- qbittorrent — the platform-specific torrent binary, bundled at src-tauri/binaries/qbittorrent-<target-triple>
+- ant — the Autonomi daemon binary, bundled at src-tauri/binaries/ant-<target-triple> (identical to how ant-ui bundles it today)
+- x0xd — the x0x gossip daemon binary, bundled at src-tauri/binaries/x0xd-<target-triple>
+
+All three are started from lib.rs on app launch. qBittorrent and ant are killed on app quit; x0xd is also killed on quit. qBittorrent requires a config file pre-written on first launch to accept its legal disclaimer before the process starts. x0xd creates its own data directory on first launch; lib.rs reads api.port and api-token from that directory to authenticate Rust-side requests.
+
+> ℹ **Resolved (v1.1). The torrent sidecar is named `qbittorrent`, not `qbittorrent-nox`.** Earlier revisions called it `qbittorrent-nox` throughout. That name is wrong on two counts and has been removed from this document. (1) There is no upstream `qbittorrent-nox` build for Windows — the Windows release is the GUI build, `qbittorrent.exe`, made windowless by `General\StartMinimized=true` in the pre-written config (verified in Phase 2a by the absence of a `MainWindowTitle` on the running process). (2) The Tauri sidecar base name must be platform-neutral, because `externalBin` resolves `binaries/<name>-<target-triple>` from a single entry across all platforms. The bundled name is therefore `qbittorrent` on every platform, whatever the upstream release filename happens to be, and the download scripts rename to it. Where a genuinely headless build is used (Linux/macOS, once acquisition is resolved), it is still bundled as `qbittorrent`.
+
+Build-order note (v0.9): x0xd remains an optional sidecar in the final architecture as described above, but it is bundled and wired in Phase 9b — not Phase 2. The POC ships with two sidecars (qbittorrent and ant); nothing in the POC depends on x0xd.
+
+> ✅ Claude Code — tip: When implementing sidecar management in lib.rs, model the qBittorrent sidecar identically to how ant-ui manages the ant sidecar. For x0xd, follow the same pattern. All three sidecars should be managed consistently: start on launch, kill on quit, log stderr, handle crash restart with backoff.
+
+### 2.5 Wallet and payment architecture
+
+The wallet uses the split payment flow from ant-ui, unchanged. Private keys never enter the application:
+1. The Rust backend (autonomi_ops.rs) encrypts files and collects storage chunk quotes from the network.
+2. The quote (a list of payment amounts and addresses) is passed to the Vue frontend.
+3. The frontend sends this as an EVM transaction to the user's wallet via WalletConnect for signing.
+4. The signed transaction is broadcast to Arbitrum One.
+5. The Rust backend detects payment confirmation and finalises the upload.
+
+Node reward payments work in the opposite direction: the antnode binary accepts a rewards-address parameter (the user's connected wallet address) and the Autonomi network pays rewards to that address automatically. No signing or interaction is required from the user after setup.
+
+### 2.6 Data flow diagram
+
+| Action | Frontend calls | Goes to | Returns |
+|---|---|---|---|
+| Get torrent list | qbittorrentApi.getTorrents() | localhost:18080/api/v2/torrents/info | Array of torrent objects with content_path |
+| Pin file to Autonomi | invoke('upload_path', {path}) | autonomi_ops.rs → ant-core SDK + ebr_ops.rs | Autonomi address string. Also writes beacon, signs certificate, updates EBR tip register, publishes to x0x. |
+| Get upload cost estimate | invoke('get_quote', {path}) | autonomi_ops.rs → ant-core SDK | Cost in ANT including EBR marker chunk estimate |
+| Get Autonomi pin status | useAutonomiStore.getStatus(hash) | Pinia store (local state) | 'unpinned' \| 'uploading' \| 'pinned' |
+| Start a node | invoke('start_node', {rewardsAddress}) | node_ops.rs → ant daemon REST API | Node ID + port |
+| Get node status list | invoke('get_nodes') | node_ops.rs → ant daemon REST API | Array of node status objects |
+| Stop a node | invoke('stop_node', {nodeId}) | node_ops.rs → ant daemon REST API | Success/error |
+| Get wallet balance | WalletConnect composable | AppKit → Arbitrum One RPC | ETH + ANT balance |
+| Check infohash beacon (fast) | invoke('check_beacon', {infohash}) | ebr_ops.rs → ant-core chunk_exists | 'not_pinned' \| 'available' — single chunk probe, returns fast |
+| Read per-infohash EBR register (full) | invoke('read_infohash_register', {infohash}) | ebr_ops.rs → ant-core chunk_exists × 512 | Autonomi content address or null — 512 parallel probes, ~1–3s |
+| Write EBR community tip update | Called internally after pin | ebr_ops.rs → ant-core chunk_put × 65 | One Merkle batch included in pin transaction. Updates community tip register. |
+| Read EBR community tip (startup sync) | invoke('read_community_tip') | ebr_ops.rs → ant-core chunk_exists × N | Current chain tip address. 1 GET in steady state (frontier cache). |
+| Publish pin to x0x gossip | invoke('publish_tip_gossip', {tip, infohash, name}) | x0x_ops.rs → x0xd REST API POST /publish | Success/error (non-blocking — failure does not affect pin) |
+| Subscribe to x0x pin feed | invoke('subscribe_gossip') → Tauri event 'x0x-pin-event' | x0x_ops.rs → x0xd SSE /events → Tauri emit | Stream of PinAnnouncement events pushed to Vue layer |
+| Traverse chain index | invoke('traverse_chain', {tip, limit}) | discovery_ops.rs → ant-core data_download × N | Vec<PinCertificate> |
+| DHT tip bootstrap (last resort) | invoke('get_dht_tip') | discovery_ops.rs → qBittorrent BEP 44 DHT API | Secondary fallback only — used if EBR register and x0x both unavailable on fresh install. **⚠ May not be implementable at all — see §9.5.** |
+| Get x0x network status | invoke('get_x0x_status') | x0x_ops.rs → x0xd GET /health | { running: bool, peer_count: u32 } — shown in Discover page status zone |
+
+## 3. User Experience
+
+### 3.1 Design principle
+
+AntTorrent must pass the qBittorrent user test: open it, feel at home. Every torrent workflow behaves identically to vanilla qBittorrent. Autonomi features are additive and never interrupt or complicate the torrent experience.
+
+### 3.2 Application layout
+
+Standard four-zone torrent client layout:
+- Toolbar — top. Standard torrent actions (Add, Magnet, Resume, Pause, Delete) on the left. Wallet status and node earnings indicator on the far right.
+- Sidebar — left. Standard filter categories (Status, Categories, Tags, Trackers) plus a new 'Autonomi' section below them.
+- Transfers list — centre. The main table. One new column: 'Autonomi'.
+- Detail panels — bottom, shown when a torrent is selected. Standard tabs (General, Trackers, Peers, Content, Speed) plus a new 'Autonomi' tab for pinned torrents and torrents with confirmed beacon availability.
+- Top-level navigation — tabs or icons for: Transfers (default), Nodes, Discover.
+- Status bar — bottom. Standard stats plus a right-aligned note showing pinned file count.
+
+### 3.3 Autonomi additions — complete list
+
+| Element | Location | Behaviour |
+|---|---|---|
+| Wallet connect button | Toolbar — far right | Shows 'Connect Wallet' when disconnected. On click: WalletConnect QR modal. When connected: shows abbreviated address + ANT balance. Persistent across sessions. |
+| Node earnings indicator | Toolbar — adjacent to wallet button | Small teal indicator showing total ANT earned from nodes this session. Only visible when at least one node is running. |
+| Autonomi status column | Transfers table — rightmost column header tinted teal | Blank while downloading. 'Pin to Autonomi' badge when complete and not locally pinned. 'Available on Autonomi' teal badge when beacon confirms a community pin exists (but user hasn't pinned locally). 'Pinning…' with spinner while uploading. Green 'Pinned' badge when done by this user. '—' for paused/error states. |
+| Autonomi sidebar section | Left sidebar — below Categories | Three entries: 'Pinned' (count locally pinned), 'Available on Autonomi' (count with confirmed beacon but not locally pinned), 'Not pinned' (completed torrents with no beacon). Clicking any filters the transfers list. |
+| Pin confirm dialog | Modal — triggered by 'Pin to Autonomi' badge click | Shows: torrent name, file/folder indicator, total size, file count (if folder), estimated ANT cost, 'Confirm' and 'Cancel' buttons. If wallet disconnected, shows wallet connect prompt instead. |
+| Autonomi detail tab | Detail panel — new tab, visible for pinned torrents and beacon-available torrents | For pinned: shows Autonomi address with copy button and 'Permanent address' label. For beacon-available: shows 'Community pin exists — find address' with x0x query or chain search button. |
+| Status bar note | Bottom status bar — right side | 'N file(s) permanently preserved on Autonomi' — updates live. |
+| Nodes navigation | Top-level navigation | Opens the Node Management panel (see Section 7). |
+| Discover navigation | Top-level navigation | Opens the Discover page — community pin feed, search, beacon check tool (see Section 8). |
+
+### 3.4 Wallet connection flow
+
+1. User clicks 'Connect Wallet' in the toolbar.
+2. WalletConnect modal appears with QR code (AppKit component from ant-ui, ported unchanged).
+3. User scans QR with MetaMask mobile (or any WalletConnect-compatible wallet).
+4. Wallet approves the connection. The toolbar shows the abbreviated address and ANT balance.
+5. The connected wallet address is automatically used as the rewards address for any nodes the user starts. No manual copy-paste required.
+6. Connection persists across app restarts. Balance refreshes on a timer.
+
+### 3.5 Pin to Autonomi flow (full detail)
+
+1. Torrent reaches 100% download completion.
+2. The Autonomi column badge changes from blank to 'Pin to Autonomi'.
+3. User clicks the badge.
+4. If wallet not connected: wallet connect modal appears first. After connection, pin flow resumes automatically.
+5. If wallet connected: app calls get_quote via Tauri invoke to estimate cost. Brief 'Estimating cost…' spinner shown.
+6. Pin confirm dialog appears with name, size, file count (if multi-file), estimated cost. Cost includes all artifacts: content, pin certificate, and beacon blob.
+7. User clicks Confirm. Badge changes to 'Pinning…' with a progress spinner.
+8. Rust backend (autonomi_ops.rs): uploads the torrent content directory via dir_upload_public and appends the beacon blob to the same upload batch. WalletConnect prompts user to approve EVM payment on phone. Note: the pin certificate is NOT part of this upload — it is a separate chunk uploaded after content_address is known.
+9. User approves payment. Content upload and beacon blob complete in one transaction. After completion, ant-core returns content_address. Rust backend then builds the complete signed pin certificate (all fields now known including autonomi_address = content_address) and uploads it as a separate standalone chunk_put call. This is a tiny post-upload step, settling as a small second payment plus a personal_sign approval — see §4.4. (v0.9: certificate construction and signing are implemented in Phase 9b; in the POC the pin flow ends at storing content_address.)
+10. Badge changes to green 'Pinned'. Autonomi address stored in useAutonomiStore. Detail tab becomes visible.
+11. (Phase 9b) Rust backend updates chainTip in useAutonomiStore and calls publish_tip_gossip — POSTs to x0xd to announce the new pin on the 'anttorrent.pins' gossip topic. This is non-blocking; gossip failure does not affect pin success.
+12. Torrent now appears in 'Pinned' sidebar filter.
+
+> ⚠ Open question: Confirm that ant-core download by content address returns files in the same directory structure as the original torrent. If the structure differs, the verification step and the presentation in qBittorrent transfers list may need adjustment.
+
+### 3.6 Retrieve from Autonomi flow (POC — manual trigger)
+
+When a completed torrent in the transfers list has beacon status 'available', the Autonomi column shows a 'Retrieve from Autonomi' button. This flow defines what happens when the user clicks it.
+1. A completed torrent shows 'Available on Autonomi' in the Autonomi column (beacon check confirmed). User clicks the 'Retrieve from Autonomi' button.
+2. App queries x0x gossip peers for the certificate_address associated with this infohash. Brief 'Searching…' spinner shown.
+3. If found via gossip: fetch the certificate from Autonomi, extract the autonomi_address field (the pinned content address).
+4. If not found via gossip: traverse the chain from the locally cached tip, walking backwards until the infohash is found. Show 'Searching permanent index…' progress indicator. If no tip is cached, show 'No community pins found for this torrent' and stop.
+5. Call ant-core download with the resolved autonomi_address. Save content to the qBittorrent default download directory. Show a download progress indicator.
+6. Verify downloaded content against the torrent infohash (mandatory — see Section 4.3). If verification fails: show error 'Retrieved content does not match the expected torrent. This may indicate a malicious pin. Content has been discarded.' Log the certificate_address as suspect in useDiscoveryStore.signerReputation.
+7. If verification passes: show the torrent in the transfers list with a teal 'Retrieved from Autonomi' badge. The file is saved to the download directory. The transfer is treated as complete — no qBit seeder involvement.
+
+Background beacon checking schedule: beacons are checked automatically (1) when a torrent completes downloading, and (2) on app startup for all completed torrents not already pinned or retrieved, rate-limited to 1 check per second. Results are cached in useDiscoveryStore.beaconCache — a beacon confirmed as 'available' is never rechecked (monotonic).
+
+### 3.7 Interrupted upload handling
+
+If the app is closed mid-upload, the in-progress state is preserved in the Pinia store. On next launch, the upload status shows as 'Interrupted' with a 'Resume' option. Because ant-core uses content-addressed chunks, chunks already uploaded to the network do not need re-uploading — only remaining chunks are processed.
+
+> ⚠ Open question: Confirm with ant-core documentation that partial upload resumption is supported in the current SDK version. If not, the interrupted state should show 'Upload failed — click to retry from scratch' instead.
+
+## 4. File, Folder, and Metadata Handling
+
+### 4.1 Determining what to upload
+
+The qBittorrent API returns a content_path field for each torrent — the local filesystem path to the downloaded content. This path points to either a file or a folder. The upload strategy is determined automatically:
+
+| content_path type | ant-core call | Result |
+|---|---|---|
+| Points to a file | client.file_upload(path, PublicAccess) | Single Autonomi content address for the file |
+| Points to a folder | client.dir_upload_public(path) | Single Autonomi content address for the entire directory tree, preserving all names and structure |
+
+In both cases, exactly one Autonomi address is stored per torrent. The user always sees one address, regardless of whether it represents a file or a thousand files.
+
+### 4.2 The pin certificate
+
+Every pin produces a small JSON metadata file called a pin certificate. It is uploaded as a separate standalone chunk AFTER the main content upload completes (see Certificate placement below) — never bundled into the content directory.
+
+| Field | Type | Description |
+|---|---|---|
+| schema | string | Always 'anttorrent-pin-v1'. Used to version the format. |
+| infohash | string | The BitTorrent v1 infohash (hex, 40 chars) or v2 content hash (hex, 64 chars) of the torrent. |
+| infohash_version | number | 1 or 2 — indicates which hash format is used. |
+| name | string | Human-readable torrent name from the qBit API. |
+| size_bytes | number | Total size of the pinned content in bytes. |
+| file_count | number | Number of files in the pinned content (1 for single-file torrents). |
+| autonomi_address | string | The Autonomi content address of the pinned content. Always populated — the certificate is constructed only after upload, when the content address is known. Also stored in the Pinia store. |
+| prev | string | Autonomi address of the previous pin certificate in the community chain. Empty string if this is the first ever pin. |
+| pinned_at | string | ISO 8601 UTC timestamp of when the pin was initiated. |
+| client_version | string | AntTorrent version string, e.g. '1.0.0'. |
+| signer_address | string | The Ethereum wallet address (checksummed, EIP-55) of the user who created this pin. Used for reputation tracking and attack detection. Derived from the connected wallet — never self-reported by the client; the WalletConnect session provides it. |
+| signature | string | Hex-encoded EIP-191 personal_sign signature over SHA-256(schema + infohash + autonomi_address + pinned_at), signed by the wallet at signer_address. Populated at certificate construction time (post-upload) via WalletConnect personal_sign, then the signed certificate is uploaded as a separate standalone chunk. See Section 4.2 signing flow. |
+
+#### Certificate placement
+
+The pin certificate is NOT embedded in the content directory. It is uploaded as a separate standalone chunk AFTER the main content upload completes. This eliminates the circular dependency (where an embedded certificate cannot contain its own address) and means the certificate is always complete and correct from the moment of creation.
+
+> ✅ Claude Code — tip: Because the certificate is created only AFTER the content upload returns content_address, every field — including autonomi_address and signature — is known at certificate-construction time. There is no empty-string placeholder stage and no circular dependency. The returned content address and the certificate address are both stored in useAutonomiStore — these are the canonical references the rest of the system uses.
+
+#### The prev pointer and the chain
+
+The prev field links each certificate to the previous one, forming a permanent append-only chain on Autonomi. To write a certificate:
+1. Collect current chain tip(s) from x0x gossip — poll briefly (2-3 seconds) to gather all known tips from peers. If multiple tips are found, proceed to write a merge certificate first (see Chain healing below). If one tip, use it as prev. If no tips, this is the genesis pin — prev = empty string.
+2. Write the certificate JSON with prev set to that tip address.
+3. Proceed with the content + beacon upload. The certificate is NOT part of this upload — it is constructed and uploaded only after content_address is known.
+4. After content upload succeeds, ant-core returns content_address. Build the complete signed certificate JSON (all fields now known including autonomi_address = content_address). Upload the certificate as a standalone chunk via chunk_put. ant-core returns certificate_address. Update useAutonomiStore.chainTip to certificate_address.
+5. Gossip the new tip via x0x (see Section 8).
+
+This chain is the community discovery index. Any AntTorrent client can traverse it from the tip backwards to find all pins ever made by any user.
+
+#### Certificate signing flow
+
+Signed certificates enable reputation tracking and attack detection. Because the Autonomi address is unknown before upload, signing occurs in two steps:
+1. Upload the main content (directory or file) and beacon blob via dir_upload_public. Record the returned content_address.
+2. Populate autonomi_address with the returned address. Construct the message to sign: SHA-256(schema + infohash + autonomi_address + pinned_at).
+3. Call WalletConnect personal_sign to sign the message. The user approves this on their phone alongside the payment approval — it can be presented as a single 'Confirm pin' action from the user's perspective.
+4. Upload the signed certificate as a standalone small chunk (client.chunk_put). Store its address in useAutonomiStore alongside the content address.
+5. The per-infohash EBR register entry and community tip EBR write reference the signed certificate address. There is exactly ONE certificate per pin — the signed post-upload chunk. Nothing is ever bundled into the content directory (v0.9: the residual two-certificate wording is removed; it contradicted the Certificate placement rule above).
+
+> ✅ Claude Code — tip: The two-step signing flow adds one small extra chunk upload after the main upload completes. This is a few bytes and costs negligibly. It must not be bundled into the main Merkle batch because the Autonomi address is not known until after the batch completes. Treat it as a post-upload finalisation step — if it fails, retry silently; the pin is still successful, only the index entry is unsigned.
+
+### 4.3 The infohash beacon blob
+
+Alongside the main upload, AntTorrent writes a second tiny artifact: the infohash beacon. This is a raw chunk — not a self-encrypted file — containing exactly the torrent's infohash bytes concatenated with a fixed ASCII marker string.
+
+| Property | Value |
+|---|---|
+| Content | infohash_bytes (20 bytes for v1 / 32 bytes for v2) + UTF-8 bytes of 'ANTTORRENT_PIN_v1' |
+| Total size | 37 bytes (v1 infohash) or 49 bytes (v2 infohash) |
+| Upload method | client.chunk_put(beacon_bytes) — a raw single-chunk PUT, not self-encrypted |
+| Payment | Included in the same Merkle payment batch as the main upload. No separate EVM transaction. |
+| Address derivation | Deterministic: address = autonomi_chunk_address(infohash_bytes + marker_bytes). Any client can compute this locally without uploading anything. |
+
+The beacon's purpose is fast existence checking. Given any .torrent file or magnet link, any AntTorrent client can:
+1. Extract the infohash (v1 SHA-1 or v2 content hash).
+2. Compute beacon_address = autonomi_chunk_address(infohash + 'ANTTORRENT_PIN_v1').
+3. Call client.chunk_exists(beacon_address) — a DHT lookup, no download required.
+4. If the chunk exists: this torrent has been pinned to Autonomi. Trigger a deeper lookup (x0x gossip query or chain traversal) to find the actual content address.
+5. If not: the torrent is almost certainly not pinned.
+
+> ⛔ Claude Code — important: The beacon uses the infohash as its anchor — NOT the .torrent file bytes. A .torrent file is not canonical: two .torrent files pointing to the same content may differ in tracker lists, creation date, piece size, and other metadata, producing different file hashes. The infohash IS canonical for a given piece structure. All beacon computation must extract the infohash from the torrent metadata before constructing the beacon.
+
+#### Content verification — mandatory security requirement
+
+A beacon confirming existence does not guarantee the content at the associated Autonomi address is genuine. A malicious actor could write a beacon for a popular torrent pointing to a wrong or malicious Autonomi address. Content verification against the infohash is the primary defence against this attack.
+
+> ⛔ Claude Code — important: AntTorrent MUST verify content retrieved from Autonomi against the known infohash before presenting it to the user. This is a non-negotiable security requirement. Never mark a retrieve-from-Autonomi operation as successful until verification passes. A failed verification must show an error: 'Content retrieved from Autonomi does not match the expected torrent — this may indicate a malicious pin. The retrieved content has been discarded.'
+
+Verification approach by torrent type:
+- v2 / hybrid torrents: verify the Merkle root of retrieved file data against the v2 content hash. Fast and exact.
+- v1 torrents — small files (under 100MB): verify all piece hashes against the infohash info dictionary. Full verification before presenting to user.
+- v1 torrents — large files (100MB+): verify first piece, last piece, and a random 10% sample of pieces. Mark as 'partially verified' and continue full verification in background. If background verification fails, show a warning and quarantine the content.
+
+The infohash info dictionary (piece hashes) is available from the qBittorrent API for any torrent the user has loaded. AntTorrent always has this data available for torrents in its transfers list.
+
+Implementation note (v0.9): v1 piece verification is more than a per-file hash compare. Pieces are SHA-1 hashes over the CONCATENATED byte stream of all files in torrent order, and pieces span file boundaries. The verifier must reassemble that stream using the file list, piece length, and piece hashes (qBittorrent API: torrents/files, torrents/properties, torrents/pieceHashes) before hashing. Budget for this when implementing verify_content and testing it in Phase 8.
+
+#### Caveat: v1 infohash and piece size
+
+BitTorrent v1 infohashes are derived from the torrent's info dictionary, which includes piece size. Two .torrent files for the same underlying files but with different piece sizes have different v1 infohashes and will therefore produce different beacons. In practice, popular content has one dominant piece structure that circulates widely; the beacon approach serves the common case well. For v2/hybrid torrents, the content hash is derived from file data directly and is unaffected by piece size — beacons are fully canonical for v2.
+
+### 4.4 Payment consolidation
+
+The main content and beacon blob are covered by a single EVM payment interaction (one WalletConnect approval). The pin certificate cannot join that batch: its address depends on content_address, so it necessarily settles as a second, very small transaction — and its signature requires a personal_sign approval. The user therefore sees up to three phone confirmations per pin (pay upload → sign certificate → pay certificate chunk). UX copy must NOT promise a single approval; present it as one 'Confirm pin' action that may ask the wallet to confirm more than once:
+- The pin certificate is uploaded as a separate chunk_put call AFTER dir_upload_public completes. It is a tiny post-upload step (milliseconds). Payment for the certificate chunk is a separate small transaction from the main Merkle batch. At certificate size (~500 bytes) this cost is negligible.
+- The beacon blob is a single raw chunk appended to the same upload batch. At 37–49 bytes it produces exactly one chunk, added to the Merkle tree at negligible cost.
+- The user sees one cost estimate covering all artifacts. The beacon is an invisible implementation detail; the certificate entails the additional wallet confirmations described above.
+
+> ⚠ **Open question (v1.1) — the beacon may not actually share the content upload's payment batch.** This section, and §3.5 step 8, both assume the beacon chunk rides along in the same Merkle batch as the content and therefore costs one EVM approval between them. That assumption has not been verified against ant-core and looks doubtful: `dir_upload_public` / `file_upload` take a path, and there is no documented call that commits a directory upload *and* an arbitrary raw `chunk_put` under a single payment. Phase 6's own brief hedges by saying "implement this as a direct `chunk_put`" — which is a second operation, and for uploads below the Merkle threshold plausibly a second transaction. **Confirm against ant-core before writing any pin-flow cost or approval copy.** If the beacon does settle separately, the worst case is four wallet confirmations per pin (content → beacon → certificate signature → certificate chunk), not the three §4.4 currently describes, and the UX copy in §3.5 and §4.6 must be written to that number. If ant-core does expose a way to combine them — an explicit batch or quote-merging API — record it here and keep the three-confirmation flow.
+
+### 4.5 Payment mode selection
+
+ant-core selects payment mode automatically based on total chunk count across the upload batch:
+- Auto mode (default): Merkle batch payment for 64+ chunks (roughly 16MB+); single payment per chunk below that threshold.
+- The beacon and certificate add at most 2–3 chunks total. For large uploads already using Merkle mode, this is absorbed. For small uploads, the extra chunks are handled by the same single-payment flow with no mode change.
+
+### 4.6 Cost estimation
+
+Before any upload, the Rust backend estimates total cost via the **ant-core SDK**, in `autonomi_ops.rs`. ant-ui already implements this as the `estimate_file_cost` Tauri command; extend that rather than adding a new path. This estimate includes all chunks — main content, certificate, and beacon — and is displayed in the pin confirm dialog.
+
+> ℹ **Corrected (v1.1).** Earlier revisions said cost estimation calls "ant-core's `/v1/files/cost` (or `/v1/data/cost`) endpoint". That conflated two different surfaces: `/v1/...` paths belong to the **ant daemon REST API** (used for node management, §7), whereas file and cost operations go through the **ant-core SDK linked into `autonomi_ops.rs`** — which is what §2.2 and §5.1 specify and what is actually built. Do not introduce a daemon REST call for cost estimation.
+
+The confirm dialog shows cost in ANT to two decimal places. If the estimated cost exceeds the wallet's ANT balance, the confirm button is disabled and a message is shown: 'Insufficient ANT balance. Running nodes earns ANT automatically.' Below the cost estimate, always show a non-dismissible privacy notice in muted text: 'Pinning creates a permanent public record on Autonomi linking your wallet address to this content. This cannot be undone.'
+
+### 4.7 Large file considerations
+
+> ⚠ Open question: Determine the practical upper bound on single-operation uploads in ant-core. For very large torrents (50GB+) — is there a chunk count ceiling for Merkle payment? What is expected upload duration on a typical home connection? Define whether AntTorrent should warn users about upload time estimates above a configurable size threshold.
+
+## 5. Repository Map
+
+This section defines precisely what code comes from where. Claude Code should treat this as the authoritative source-of-truth for 'what exists vs what must be built'.
+
+> ⛔ Claude Code — important: Do not rewrite or restructure code taken from source repositories. Take it as-is, then make targeted additions. The exception is VueTorrent's frontend structure, which is adapted into the Tauri app shell — but its component, store, and service patterns should be followed exactly.
+
+### 5.0 Canonical repository URLs
+
+Use exactly these repositories. Do not substitute forks or mirrors without explicit instruction.
+
+> ⛔ Claude Code — important (v0.9): Documentation epoch — Autonomi 2.0 is canonical. The source of truth is the WithAutonomi GitHub organisation and docs.autonomi.com ONLY. Development moved from maidsafe to WithAutonomi; ignore github.com/maidsafe/autonomi, Safe Network-era material, and all pre-2.0 documentation (antctl OS-service management, sn_* crates, CRDT registers) even when prior knowledge or search results suggest them — the 2.0 APIs and architecture differ. Note also that current docs refer to the local daemon as 'antd' (REST + gRPC) while this document calls the binary 'ant'; confirm the actual binary name from ant-ui's sidecar scripts before Phase 2.
+>
+> **(v1.0)** Apply a date heuristic to everything else in the ecosystem: any Autonomi artifact — app, tool release, forum post, tutorial — dated before roughly April 2026 is 1.0-era by default and must be re-validated before use. This applies to releases of otherwise-current tools: check what a release links against, not merely whether the repository is alive.
+
+| Project | Repository URL | What AntTorrent takes from it |
+|---|---|---|
+| ant-ui | https://github.com/WithAutonomi/ant-ui | Tauri shell, autonomi_ops.rs, WalletConnect integration, Pinia store patterns, sidecar download scripts. Primary source for Rust backend structure. (v0.9: its src-tauri/ and wallet/payment utilities are ported INTO the VueTorrent fork; ant-ui is no longer itself forked, and its Nuxt frontend is not used.) |
+| ant-client | https://github.com/WithAutonomi/ant-client | Released binaries only: the 'ant' daemon binary bundled as a Tauri sidecar. Binary releases at github.com/WithAutonomi/ant-client/releases. Do not copy source code from this repo. |
+| VueTorrent | https://github.com/VueTorrent/VueTorrent | Entire Vue 3 / TypeScript / Vite frontend — the torrent client UI. Fork this repo as the starting point for the ENTIRE project: VueTorrent's Vite toolchain is the spine, and ant-ui's src-tauri is ported onto it (see Phase 2). VueTorrent is a plain Vite SPA — it is NOT a Nuxt application (ant-ui is the Nuxt one). |
+| x0x | https://github.com/saorsa-labs/x0x | Released binaries only: the 'x0xd' daemon binary bundled as a Tauri sidecar. Binary releases at github.com/saorsa-labs/x0x/releases. Licence: MIT / Apache-2.0. Do not copy source code from this repo. |
+| qBittorrent | https://github.com/qbittorrent/qBittorrent | Released binary only, bundled as a Tauri sidecar under the name `qbittorrent` (see §2.4). Binary releases at github.com/qbittorrent/qBittorrent/releases — **pin to a specific version, never `latest`** (see Phase 2). Do not copy source code from this repo. |
+| Autonomi docs | https://docs.autonomi.com/developers | API reference for ant-core SDK calls (data_put_public, file_upload, dir_upload_public, chunk_put, chunk_exists). Consult when implementing autonomi_ops.rs and discovery_ops.rs. |
+| x0x API reference | https://github.com/saorsa-labs/x0x/blob/main/README.md | REST and SSE API surface for x0xd: /publish, /subscribe, /events, /health, /presence/online. Consult when implementing x0x_ops.rs. |
+
+> ℹ Note: Binary naming convention for Tauri sidecars: Tauri expects platform-triple suffixes on sidecar binaries — e.g. 'ant-x86_64-unknown-linux-gnu', 'x0xd-aarch64-apple-darwin', 'qbittorrent-x86_64-pc-windows-msvc.exe'. The download scripts (Section 5.3) must rename binaries from release filenames to this convention before placing them in src-tauri/binaries/. The base name is fixed per sidecar and identical across platforms — see the naming note in §2.4.
+
+### 5.0a Repository re-parenting — REQUIRED before Phase 2c
+
+> ⛔ **Claude Code — important. Read before touching any code.** The repository you are working in is a fork of **ant-ui**. From this revision onward the base repository is **VueTorrent**, with ant-ui's `src-tauri/` ported into it. Nothing built so far is wasted, but the project must be re-parented before Phase 2c. Do not skip this and do not attempt to graft VueTorrent's Vite SPA into a Nuxt project — that is the dead end this step exists to avoid.
+
+**Why.** VueTorrent is a Vite + Vue 3 + Vuetify 3 single-page application on its own toolchain. ant-ui is a Nuxt application. The frontend that ships in AntTorrent is VueTorrent's; ant-ui contributes only its Rust backend and wallet/payment utilities. Making VueTorrent the base repository and porting `src-tauri/` onto it is far cleaner than the reverse.
+
+**What carries over unchanged.** This is the same `src-tauri/`, simply re-parented — the Rust work from Phases 2a and 2b is preserved:
+
+- `src-tauri/src/sidecar.rs` — shared binary discovery, detached spawn, kill-by-PID, PID-file helpers
+- `src-tauri/src/qbit_ops.rs` — port resolution, profile/config writing, `ensure_qbittorrent_running`, `get_qbit_port`, `get_qbit_credentials`, `stop_qbittorrent`
+- `src-tauri/src/config.rs` — including the `qbit_webui_port` and `qbit_webui_password` fields
+- `src-tauri/src/lib.rs` — command registration and the `RunEvent::Exit` hook
+- `src-tauri/tauri.conf.json` — `externalBin` entries
+- `src-tauri/binaries/` — all three acquired binaries
+- `scripts/download-sidecar*.ps1` / `.sh` — including the UTF-8 BOM fix for Windows PowerShell 5.1
+
+**What is discarded and rebuilt.** These were written against ant-ui's Nuxt frontend, which is not used:
+
+- `stores/sidecars.ts` — rebuild as a Vuetify/Pinia store inside VueTorrent's `src/stores/` in Phase 3
+- the `app.vue` sidecar wiring — rebuild against VueTorrent's root component in Phase 3
+
+**Migration procedure.**
+
+0. **Commit the Phase 2a/2b work in the ant-ui fork first.** As of the v1.1 reconciliation it was entirely uncommitted — `qbit_ops.rs`, `sidecar.rs`, `stores/sidecars.ts` and the three new download scripts were untracked, with `lib.rs`, `config.rs`, `tauri.conf.json` and `app.vue` unstaged. Step 2 copies from that tree; copy from a commit, not from a dirty working directory.
+1. Fork `https://github.com/VueTorrent/VueTorrent` and clone it as the new project root.
+2. Copy the preserved `src-tauri/` directory and `scripts/` directory across wholesale.
+3. Copy ant-ui's `utils/payment.ts`, `utils/wallet-config.ts` and contract ABI assets into the VueTorrent tree (these are framework-agnostic TypeScript — they do not depend on Nuxt).
+4. Add Tauri's dev dependencies to VueTorrent's `package.json`; keep VueTorrent's existing Vite toolchain intact.
+5. Set `base: './'` in `vite.config.ts` and point `frontendDist` in `tauri.conf.json` at VueTorrent's `dist/` output.
+6. **Re-identify the application.** The ported `tauri.conf.json` carries ant-ui's identity wholesale and must not ship as-is: `productName` is `Autonomi`, `identifier` is `com.autonomi.ant-gui`, the window title is `Autonomi`, and — most importantly — the updater `endpoints` array points at `https://github.com/WithAutonomi/ant-ui/releases/latest/download/latest.json` with ant-ui's minisign `pubkey`. Left unchanged, a shipped AntTorrent build would auto-update itself into ant-ui. Change all four, and generate AntTorrent's own minisign keypair for the updater (store the private key alongside the future `HARDCODED_APP_SECRET_32_BYTES` — see §9.4).
+7. Confirm the Phase 2b success criteria still pass in the new repository before declaring the migration complete: both sidecars start, the WebUI answers on the resolved port, clean quit kills qBittorrent while `ant` survives, and force-kill + relaunch adopts the orphan by PID.
+
+### 5.0b qBittorrent WebUI authentication — settled decision
+
+> ⛔ **Claude Code — important.** Use the random-credential model. It is already implemented and verified in Phase 2b. Do **not** set `WebUI\LocalHostAuth=false`, and do not remove the credential plumbing.
+
+`LocalHostAuth=false` disables authentication for *every* local process, which is a weaker posture than the default-credentials problem it appears to solve — any local process could then drive the torrent client with no barrier at all. It was evaluated and explicitly rejected. The implemented model is:
+
+- Generate a UUID4 password on first launch only.
+- Store the plaintext in `AppConfig.qbit_webui_password` (it is not derivable from the stored hash, so it must be captured at generation time).
+- Derive **PBKDF2-HMAC-SHA512** (100,000 iterations, 16-byte random salt) and write `WebUI\Username=anttorrent` plus `WebUI\Password_PBKDF2="@ByteArray(base64salt:base64hash)"` under `[Preferences]`.
+- Expose the plaintext to the Vue layer via `invoke('get_qbit_credentials')`.
+
+Two facts worth carrying forward: qBittorrent does **not** use bcrypt — a bcrypt hash written to `WebUI\Password` fails silently. And `WebUI\Enabled=true` *plus* a real password hash are both required before qBittorrent will bind the WebUI port at all; a bare username is not sufficient.
+
+
+### 5.1 Taken from ant-ui (use as-is or port with minimal changes)
+
+> ℹ Note: x0x is NOT sourced from ant-ui — it is a new dependency. x0xd binary download scripts and x0x_ops.rs must be written from scratch (see Section 5.3). ant-ui uses ant-quic as a transport library, which is also used by x0x internally, but this does not mean x0x comes bundled with ant-ui.
+
+| File / directory | What it provides |
+|---|---|
+| src-tauri/src/lib.rs | Tauri app entry point, sidecar management, ensure_daemon_running, daemon proxy. Add qBittorrent sidecar management alongside existing ant sidecar management. **Done in Phase 2b.** |
+| src-tauri/src/autonomi_ops.rs | Tauri commands for file upload/download via ant-core SDK. Port unchanged. This handles the full upload pipeline including the external signer payment flow — including `estimate_file_cost`, which is the cost-estimation path (see §4.6). |
+| src-tauri/src/config.rs | Settings persistence (TOML), daemon port discovery. Port unchanged. **Already extended in Phase 2b** with `qbit_webui_port` and `qbit_webui_password`. |
+| src-tauri/Cargo.toml | Rust dependencies including ant-core, tauri, tauri-plugin-shell. Add any additional dependencies needed for qBittorrent sidecar management (Phase 2b added `pbkdf2`, `rand`, `base64`, `uuid`). |
+| utils/daemon-api.ts | **Typed client for the ant daemon REST API, including the full node-management surface.** Port; this is the reference for §7.7 and resolves the §9.3 endpoint question. |
+| utils/payment.ts | WalletConnect payment flow — the split-payment signer logic. Port unchanged. |
+| utils/wallet-config.ts | Wallet and network configuration (Arbitrum One chain details). Port unchanged. |
+| assets/ (contract ABIs) | EVM contract ABI files for PaymentVault. Port unchanged. |
+| scripts/download-sidecar.sh/.ps1 | Downloads the ant daemon binary for the current platform before build. **Phase 2a added separate `download-sidecar-qbittorrent.*` and `download-sidecar-x0x.*` scripts rather than extending this one** — keep that split. |
+| components/ (wallet, sidebar, header, toast) | Wallet connect button component, sidebar shell, header shell, toast notifications. Port and adapt to VueTorrent's Vuetify 3 style. |
+| stores/wallet.ts | Pinia store for wallet connection state and balance. Port. Extend to expose the connected wallet address for use as node rewards address. Strip the Nuxt auto-import assumptions — VueTorrent imports Pinia explicitly. |
+| stores/nodes.ts | **Complete node-management store already implemented in ant-ui** (~21 KB): polling, status reconciliation, add/remove/start/stop. Port and re-skin rather than writing `useNodeStore` from scratch — see §7.6. |
+
+> ⛔ **Claude Code — important (v1.1). Two rows were removed from this table because they cannot be ported unchanged.**
+> - **`plugins/i18n.client.ts`** — the `.client.ts` suffix *is* the Nuxt plugin contract. It has no meaning in a Vite SPA and the file cannot be copied across. VueTorrent has its own vue-i18n setup with its own locale files; AntTorrent's added strings are merged into that, and ant-ui's i18n plugin is discarded. The same applies to every other file in ant-ui's `plugins/` directory.
+> - **`stores/settings.ts`** — VueTorrent has its own settings/preferences stores covering overlapping ground. This is a merge, not a copy: take the Autonomi-specific keys out of ant-ui's store and add them to VueTorrent's, rather than introducing a second competing settings store. The qBittorrent API endpoint specifically must not be duplicated here — it is read via `invoke('get_qbit_port')`, which is the single source of truth for the resolved port.
+>
+> Treat every remaining "port unchanged" in this table as "port, then delete the Nuxt-isms" — auto-imports, `~/` aliases, `useHead`, `defineNuxtPlugin`, and `#app` / `#imports` references all have to go.
+
+### 5.2 Taken from VueTorrent (fork and extend)
+
+| File / directory | What it provides / what changes |
+|---|---|
+| All pages/ (torrents, settings, etc.) | All existing pages used unchanged as the core torrent UI. |
+| All components/ (torrent table, filters, detail panels, etc.) | Used unchanged except for targeted additions listed in Section 5.4. |
+| All stores/ (torrents, filters, etc.) | Used unchanged. Do not modify existing store structure. |
+| utils/qbittorrentApi.ts (or equivalent) | Existing qBit API service layer. Used unchanged. This is the ONLY permitted path for torrent data. |
+| vite.config.ts | Adapt for Tauri shell context: set a relative base path so assets resolve under Tauri’s asset server, and keep the standard Vite SPA build. No SSR or static-generation flags exist or are needed — VueTorrent is not Nuxt. |
+| Vuetify theme config (`src/plugins/vuetify.ts` or equivalent) | VueTorrent uses **Vuetify 3** — there is no Tailwind in this project. Add AntTorrent's teal accent to the existing Vuetify theme's custom colours. Do not alter VueTorrent's existing theme tokens; add alongside them. |
+
+### 5.3 New files — must be written from scratch
+
+> ⛔ **Claude Code — important.** Every new `.vue` component below must be built with **Vuetify 3** components (`v-chip`, `v-dialog`, `v-btn`, `v-list`, `v-data-table` and so on) and must follow VueTorrent's existing component conventions. VueTorrent's entire UI is Vuetify 3 — a component built with raw HTML, or with Tailwind classes carried over from ant-ui, will function but will look obviously foreign and break the "passes the qBittorrent user test" design principle in §3.1. Read two or three existing VueTorrent components before writing the first new one.
+
+| File | Language | What it does |
+|---|---|---|
+| src-tauri/src/node_ops.rs | Rust | Tauri commands for node management, communicating with the ant daemon REST API on localhost. **Not from scratch — see §7.7 (v1.1).** ant-ui already has this surface working end-to-end via a generic `daemon_request` proxy plus the typed client in `utils/daemon-api.ts`; §2.2 was right to call this "ported, extended" and this row was wrong. Decide per §7.7 whether to keep the proxy or wrap it in typed commands. |
+| src-tauri/src/ebr_ops.rs | Rust | Tauri commands for all EBR operations. See Section 8.3 for full specification. Implements: write_ebr_tip(tip_address), read_ebr_tip(), write_infohash_register(infohash, content_address, signer_address, signature), read_infohash_register(infohash), put_beacon(infohash), check_beacon(infohash). Uses ant-core chunk_put and chunk_exists directly. HKDF-SHA256 derivation with domain-separated seeds for each register type. |
+| src-tauri/src/discovery_ops.rs | Rust | Tauri commands for chain traversal: fetch_certificate(address), traverse_chain(tip_address, limit), and secondary-fallback DHT commands: get_dht_tip(), put_dht_tip(tip_address). See Section 8.5 for full specification. |
+| src-tauri/src/x0x_ops.rs | Rust | Tauri commands for x0x gossip: publish_tip_gossip(tip, infohash, name), subscribe_gossip() which opens an SSE connection to x0xd and forwards events to the Vue layer via Tauri event emit, get_x0x_status() returning online peer count. Reads api.port and api-token from x0x data directory on first call. |
+| src/services/autonomiService.ts | TypeScript | Vue-side wrapper for all Tauri invoke calls for Autonomi ops. Functions: uploadPath(path), getQuote(path), getDownloadStatus(). Re-exports from nodeService and discoveryService. |
+| src/services/nodeService.ts | TypeScript | Vue-side wrapper for node Tauri invoke calls: startNode(rewardsAddress), stopNode(id), getNodes(), getNodeStats(id). |
+| src/services/discoveryService.ts | TypeScript | Vue-side wrapper for discovery and gossip Tauri invoke calls: checkBeacon(infohash), traverseChain(tip, limit), fetchCertificate(address), publishTipGossip(tip, infohash, name), subscribeGossip(onMessage callback), getX0xStatus(). |
+| src/stores/useAutonomiStore.ts | TypeScript / Pinia | Maps torrent hash → { status: 'unpinned'\|'uploading'\|'pinned'\|'interrupted', address?: string, cost?: number, uploadedAt?: Date }. Also tracks chainTip: string (address of most recent pin certificate on Autonomi). Persisted to disk via Tauri store plugin. |
+| src/stores/useNodeStore.ts | TypeScript / Pinia | Tracks running nodes: [{ id, status, peerId, uptime, connectedPeers, storageUsed, totalEarned }]. Polls node status every 10s when any node is running. **Port ant-ui's `stores/nodes.ts` rather than writing this from scratch (v1.1)** — and note that `totalEarned` has no data source in the daemon API, see §7.10. |
+| src/stores/useDiscoveryStore.ts | TypeScript / Pinia | Local cache of the community pin chain. Maps infohash → { autonomiAddress, name, sizeBytes, pinnedAt }. Updated by chain traversal and incoming x0x gossip messages. Provides searchByInfohash(infohash), searchByName(query), and beaconCache Map<infohash, BeaconStatus>. |
+| src/components/AutonomiBadge.vue | Vue 3 | Status badge for the Autonomi column. Props: status ('unpinned'\|'uploading'\|'pinned'\|'interrupted'), beaconStatus ('unknown'\|'checking'\|'available'\|'not_pinned'), onClick. Emits: pin-requested, retrieve-requested. |
+| src/components/PinConfirmDialog.vue | Vue 3 | Modal: torrent name, size, file count, estimated cost (covering content + certificate + beacon), Confirm/Cancel. Handles wallet-not-connected state. |
+| src/components/AutonomiDetailTab.vue | Vue 3 | Detail panel tab. For pinned torrents: shows address, copy button, 'Permanent address' label. For beacon-available torrents: shows 'Community pin found' with x0x address lookup button. |
+| src/components/WalletButton.vue | Vue 3 | Toolbar wallet connect/status button. Ported from ant-ui, adapted to VueTorrent toolbar style. |
+| src/components/NodeEarningsIndicator.vue | Vue 3 | Small teal badge in toolbar showing session earnings. Only rendered when nodeStore.hasRunningNodes. |
+| src/pages/nodes.vue | Vue 3 | Node Management page. See Section 7 for full spec. |
+| src/pages/discover.vue | Vue 3 | Discovery page. See Section 8.7 for full spec. |
+| src/components/NodeCard.vue | Vue 3 | Card/row component for a single node in the nodes page table. |
+| src/components/AddNodeDialog.vue | Vue 3 | Modal for adding a new node. Confirms rewards address, optional storage limit, resource warning. |
+| src/components/DiscoveryResultCard.vue | Vue 3 | Card showing a discovered pin: name, size, pinned date, Autonomi address copy button, 'Retrieve from Autonomi' button. |
+| scripts/download-sidecar-qbittorrent.ps1 | PowerShell | **Built in Phase 2a.** Downloads the qBittorrent NSIS installer, runs it silently (`/S /D=<dir>`), and renames the extracted `qbittorrent.exe` to `qbittorrent-<triple>.exe`. Note the actual filename differs from the `download-qbit-sidecar.*` name earlier revisions used. |
+| scripts/download-sidecar-qbittorrent.sh | Shell | **Built in Phase 2a as an explicit error stub** — no upstream portable Linux/macOS build exists. Do not replace it with a guess; see the Phase 2 resolved block. |
+| scripts/download-sidecar-x0x.ps1 / .sh | PowerShell / Shell | **Built in Phase 2a.** Downloads the x0xd binary for the current platform from saorsa-labs/x0x GitHub releases, following the same platform-triple logic as download-sidecar.sh. The binary is acquired but deliberately not wired as a sidecar until Phase 9b. |
+
+### 5.4 Modified files — targeted changes only
+
+| File | Change required |
+|---|---|
+| src-tauri/src/lib.rs | Add qBittorrent and x0xd sidecar start/stop alongside existing ant sidecar. Add first-launch config pre-acceptance for qBittorrent. On x0xd start, wait for api.port and api-token files to be written before marking x0xd as ready. Register new Tauri commands from node_ops.rs, discovery_ops.rs, and x0x_ops.rs. **The qBittorrent half is done (Phase 2b): commands registered and a `RunEvent::Exit` hook kills qBittorrent while deliberately leaving `ant` running.** |
+| src-tauri/tauri.conf.json | Add `binaries/qbittorrent` and `binaries/x0xd` to externalBin array alongside ant. Add required shell plugin permissions for all sidecars. **`binaries/qbittorrent` is done (Phase 2b); x0xd is added in Phase 9b.** Also re-identify the app per §5.0a step 6. |
+| src/components/TorrentTable.vue (or equivalent) | Add 'Autonomi' column definition as rightmost column. Column header tinted teal. Cell renders <AutonomiBadge> which shows beacon status for unchecked torrents and pin status for checked ones. |
+| src/components/Sidebar.vue (or equivalent) | Add 'Autonomi' section below Categories with 'Pinned' and 'Not pinned' filter entries. Add 'Available on Autonomi' filter sourced from useDiscoveryStore (torrents whose beacon has been confirmed but not yet locally pinned). |
+| src/components/TorrentDetailPanel.vue (or equivalent) | Add 'Autonomi' tab. Visible when status is 'pinned' OR when beacon status is 'available'. Tab content is <AutonomiDetailTab>. |
+| src/components/Toolbar.vue (or equivalent) | Add <WalletButton> to far right. Add <NodeEarningsIndicator> adjacent to wallet button. |
+| src/components/StatusBar.vue (or equivalent) | Add right-aligned pinned count note: '{{ pinnedCount }} file(s) permanently preserved on Autonomi'. |
+| src/app.vue or main navigation | Add Nodes and Discover navigation entries (tabs or icons) routing to /nodes and /discover pages. |
+| vite.config.ts / Vue Router config | Add /nodes and /discover to VueTorrent’s Vue Router route definitions. Ensure the Vite base path and build output directory match frontendDist in tauri.conf.json. |
+
+## 6. Build Phases
+
+Work through these phases in order. Each phase has a brief that can be passed directly to Claude Code. Complete and test each phase before starting the next. Phases 1–4 establish the foundation; phases 5–6 add Autonomi pinning; phase 7 adds node management; phases 8–9 add polish and the full discovery layer.
+
+> ℹ Note: Phase 1 requires no code at all. Do not skip it — it validates the entire concept end-to-end before any build work begins.
+
+### Phase 1 — Manual proof of concept (no code)
+
+Goal: Confirm the full loop works before writing anything.
+1. Install qBittorrent desktop normally. Download a small, legal torrent (e.g. an Ubuntu ISO).
+2. Install ant-ui desktop app separately.
+3. Connect a wallet in ant-ui (MetaMask mobile via WalletConnect).
+4. In ant-ui, upload the downloaded ISO file using the Files page.
+5. Confirm the upload completes and produces an Autonomi address.
+6. Confirm the address can be used to retrieve the file.
+7. Note the actual ANT cost for a file of that size.
+
+Success criteria: a file downloaded via BitTorrent has been permanently stored on Autonomi and retrieved by address. All three technologies (BitTorrent, Autonomi upload, WalletConnect payment) are confirmed working.
+
+### Phase 1.5 — Beacon addressing validation (MANDATORY before Phase 2)
+
+Goal: Confirm that raw chunk addressing on Autonomi is deterministic and locally computable. This is a potential showstopper for the entire beacon and certificate discovery system — validate it before writing any application code.
+- Upload a known payload via 'ant chunk put <file>' using the ant CLI (SECRET_KEY set from a funded wallet). Returns a chunk address on the live Autonomi mainnet.
+- Compute the expected address locally: BLAKE3(payload_bytes).
+- Retrieve the chunk with 'ant chunk get -o <output_path> <chunk_address>' and confirm the retrieved bytes match the original payload exactly.
+- VALIDATED (June 2026): BLAKE3(payload_bytes) matches the network chunk address exactly. Confirmed on Autonomi mainnet using ant chunk put / ant chunk get. Retrieval requires ant chunk get, NOT the standard file/DataMap download path — raw chunks are not retrievable via ant file download, which expects a DataMap address. This is expected: AntTorrent never downloads beacon content in production, only checks existence, so this distinction does not affect the design.
+- Beacon addressing is CONFIRMED VIABLE. Proceed to Phase 2.
+
+> ℹ Resolved: Validated on mainnet (June 2026). BLAKE3(payload_bytes) matches the network chunk address exactly, confirmed via ant chunk put / ant chunk get. Beacon addressing is viable as designed. Proceed to Phase 2.
+
+### Phase 2 — Tauri shell with dual sidecar
+
+Goal: One Tauri app that silently manages qBittorrent and the ant daemon as background processes. (x0xd joins in Phase 9b, alongside the code that uses it.)
+
+Claude Code brief: "Fork the VueTorrent repository (https://github.com/VueTorrent/VueTorrent) — this is the starting point for the entire project; its Vite + Vue 3 frontend stays intact on its own toolchain. Add a Tauri 2 shell by porting ant-ui's src-tauri/ directory wholesale (lib.rs, autonomi_ops.rs, config.rs, Cargo.toml, tauri.conf.json) together with ant-ui's sidecar download scripts. Then add qBittorrent as a second sidecar binary alongside the ported ant sidecar, bundled under the platform-neutral base name `qbittorrent` (see §2.4). x0xd is NOT added in this phase — it is deferred to Phase 9b. Download scripts for each binary must follow the same pattern as ant-ui's existing download-sidecar.sh: fetch the latest release from the respective GitHub releases page (qBittorrent: github.com/qbittorrent/qBittorrent/releases — IMPORTANT: pin to a specific version (e.g. 5.0.x). Check VueTorrent's README for the qBittorrent API version it targets and use that release. Do NOT download 'latest' — the qBittorrent Web API has had breaking changes between major versions and version mismatch will cause silent failures), rename to the Tauri platform-triple convention, and place in src-tauri/binaries/. In lib.rs, add start/stop logic for each that mirrors exactly how ant is managed. For qBittorrent: on first launch, write a qBittorrent config file to the platform app-data directory that pre-accepts the legal disclaimer and sets the Web UI port to 18080, probing 18080→18083 for a free port and storing the result in AppConfig (8080–8083 are heavily contended on developer machines), and generates a random WebUI credential exactly as specified in §5.0b: a UUID4 password generated on first launch only, plaintext stored in AppConfig.qbit_webui_password, PBKDF2-HMAC-SHA512 derived (100,000 iterations, 16-byte random salt) and written as WebUI\\Username=anttorrent plus WebUI\\Password_PBKDF2="@ByteArray(base64salt:base64hash)" under [Preferences], and exposed to the frontend via invoke('get_qbit_credentials'). Three facts that will otherwise cost you a debugging session: qBittorrent does NOT use bcrypt and does NOT read a hash from WebUI\\Password — that combination fails silently; WebUI\\Enabled=true must also be set or the WebUI never binds a port at all; and WebUI\\LocalHostAuth=false must NOT be used, as it removes authentication for every local process (evaluated and explicitly rejected — see §5.0b). Confirm that launching the Tauri app starts both background processes, that localhost:18080/api/v2/app/version returns a valid response (after lib.rs confirms qBit is ready and stores the resolved port for the Vue layer to read via invoke('get_qbit_port')), and that quitting the app kills both processes cleanly. Do not build any UI in this phase."
+
+> ℹ **Resolved (v1.0).** Port conflict handling is implemented. AntTorrent probes **18080** first and falls back to 18081, 18082, 18083 — 18xxx is chosen because 8080–8083 are heavily contended on developer machines. The resolved port is stored in `AppConfig.qbit_webui_port` and written into the qBittorrent config before spawn; the Vue layer always reads it via `invoke('get_qbit_port')` rather than assuming a value. (Phase 2b shipped this probing 8080–8083.)
+
+> ⚠ **Open question (v1.1) — the 18080 change is not the one-line edit v1.0 claimed.** There are three constants to change (`CANDIDATE_PORTS` in `qbit_ops.rs`, `default_qbit_webui_port()` in `config.rs`, and the doc comment beside `qbit_webui_port`), but changing them has no effect on any machine that already ran Phase 2b. `ensure_qbittorrent_running` probes `AppConfig.qbit_webui_port` **first** and returns early when it answers; that field holds 8080, so the new candidate list is never consulted and the port never moves. Decide between a config-version migration (stamp a schema version in `AppConfig`, force re-resolution once) and a documented profile reset, and implement it alongside the constant change. Note the ini-rewrite path already updates `WebUI\Port` in place when the file exists, so the profile itself does not need deleting — it is the persisted `AppConfig` value that pins the old port.
+
+> ⚠ **Open question (v1.1) — AntTorrent can adopt, and then kill, the user's own qBittorrent.** The readiness probe only checks that `GET /api/v2/app/version` answers on the candidate port. A user's pre-existing qBittorrent install listening on 8080 answers exactly that, at which point AntTorrent treats it as its own sidecar, records its PID, and terminates it on app quit — destroying an unrelated application's session. This is a considerably stronger argument for moving to 18080 than port contention, and it means the move is not cosmetic. A defensive fix is needed regardless of port: authenticate against the discovered instance with the stored credentials from `AppConfig.qbit_webui_password` before adopting it, and treat an auth failure as "not ours — probe the next port". Resolve before Phase 2c. Related: §9.6's question about importing an existing qBittorrent profile is a *different* question and does not cover this.
+
+> ⚠ Open question: x0xd data directory (v0.9: applies at Phase 9b, when x0xd is bundled): x0xd writes its api.port and api-token files to a platform-specific path (~/.local/share/x0x on Linux, ~/Library/Application Support/x0x on macOS, %APPDATA%/x0x on Windows). The Rust backend must read these after x0xd starts rather than hardcoding port 12700, as x0x named instances use different paths.
+
+
+> ℹ **Resolved during Phases 2a/2b — do not re-derive these.**
+> **NSIS silent extraction works.** qBittorrent's Windows installer is NSIS-based; `qbittorrent_5.2.2_x64_setup.exe /S /D=<dir>` (unquoted, last argument) extracts silently with exit code 0. Do not use the PortableApps `.paf.exe` build — it has no supported silent-extraction flags and 7-Zip extraction of it is explicitly unsupported.
+> **Config path is one level deeper than expected.** With `--profile=<dir>`, qBittorrent writes to `<dir>\qBittorrent\config\qBittorrent.ini` — not `<dir>\config\qBittorrent.ini`. Build the path as `qbit_profile_dir().join("qBittorrent").join("config").join("qBittorrent.ini")`.
+> **`qbittorrent.exe` on Windows is the GUI build.** There is no upstream `qbittorrent-nox` for Windows. `General\StartMinimized=true` in the pre-written config suppresses the window and taskbar entry successfully — verified by the absence of a `MainWindowTitle` on the running process.
+> **No `--version` flag exists on the Windows GUI build.** Use `-h` for a smoke test; `--version` raises a "Bad command line" dialog.
+> **PowerShell 5.1 needs a UTF-8 BOM.** Scripts containing em dashes fail to parse when invoked directly without one. All `scripts/download-sidecar*.ps1` files carry a BOM for this reason.
+> **Linux/macOS qBittorrent acquisition is unresolved and deferred.** `qbittorrent-nox` is not published as an upstream portable binary; the `.sh` acquisition script is a stub that errors clearly rather than guessing.
+> **(v1.1) The acquisition script does not currently pin the version.** `download-sidecar-qbittorrent.ps1` resolves GitHub's `latest` release whenever `QBIT_TAG` is unset, which directly contradicts the "Do NOT download 'latest'" instruction in the brief above. Change the default to the verified `release-5.2.2` and keep `QBIT_TAG` as the override. The binary currently in `src-tauri/binaries/` is 5.2.2, so this is a script fix, not a re-acquisition.
+> **(v1.1) The `ant` sidecar binary and the `ant-core` crate are on different versions.** `Cargo.toml` pins `ant-core-v0.2.8`; the acquired daemon binary is 0.2.9. Align them before Phase 6 — the SDK and the daemon are two halves of the same Autonomi surface and the epoch rule in §5.0 applies to both.
+
+### Phase 3 — VueTorrent inside Tauri
+
+Goal: VueTorrent running inside the Tauri shell, displaying live torrent data from the qBittorrent sidecar.
+
+Claude Code brief: "Wire the VueTorrent frontend — already the base repository from Phase 2 — to the Tauri shell. VueTorrent's src/, components/, stores/, and Vite config remain exactly where they are; nothing is copied between projects and ant-ui's Nuxt frontend is not used at all. VueTorrent is a Vite + Vue 3 single-page application — NOT Nuxt; it has no SSR and no Nitro server (the earlier Nuxt instructions were wrong and would send Claude Code down a dead end). Keep VueTorrent's Vite toolchain intact: build with vite build, set a relative base (base: './') in vite.config.ts so assets resolve under Tauri's asset server, and point frontendDist in tauri.conf.json (Tauri 2; formerly distDir) at VueTorrent's dist/ output directory. No SSR or static-generation flags are needed — a Vite SPA is already fully client-side. The app should configure the qBittorrent API base URL from the stored port in config (loaded via Tauri invoke on startup). Confirm: the Transfers page loads, shows live torrent data, adding a magnet link works, and download progress updates in real time."
+
+> ✅ Claude Code — tip: VueTorrent already handles qBittorrent API communication via its existing service layer. Do not rewrite this. Only configure the base URL — everything else already works.
+
+### Phase 4 — Autonomi Pinia store and service
+
+Goal: The Autonomi state layer exists and persists, ready for UI to consume.
+
+Claude Code brief: "Create useAutonomiStore.ts as a Pinia store. It maps torrent hashes (strings) to objects of type { status: 'unpinned' | 'uploading' | 'pinned' | 'interrupted', address?: string, cost?: number, uploadedAt?: Date }. All completed torrents (from the existing torrents store) are automatically represented in this store with status 'unpinned' if not previously seen. Store state persists to disk using the Tauri store plugin so pin status survives app restarts. Create autonomiService.ts with stub functions that return mock data: uploadPath() returns a fake address after 2 seconds, getQuote() returns 0.05 after 500ms. These stubs will be replaced in Phase 6."
+
+### Phase 5 — Autonomi UI layer
+
+Goal: The full Autonomi UI is visible and interactive, using stub data.
+
+Claude Code brief: "Using the store from Phase 4, add all Autonomi UI elements to the VueTorrent interface. (1) Add the Autonomi column to the transfers table as the rightmost column — render AutonomiBadge.vue in each cell. (2) Add the Autonomi section to the sidebar with Pinned and Not-pinned filters. (3) Add the WalletButton component (ported from ant-ui) to the toolbar far right — in this phase it can show mock 'Connected: 0x1234…' state. (4) Add PinConfirmDialog.vue — it should open when a badge is clicked, show mock cost data, and on confirm call autonomiService.uploadPath() (the stub). (5) Add the AutonomiDetailTab to the detail panel for torrents with status 'pinned'. (6) Add the pinned count to the status bar. At the end of this phase, the full Autonomi UI flow should work end-to-end using stub data."
+
+### Phase 6 — Live Autonomi backend
+
+Goal: Replace stubs with real ant-core operations. Uploads actually go to Autonomi.
+
+Claude Code brief: "Port autonomi_ops.rs from ant-ui into this project's src-tauri/src/ as the starting point, then extend it with two additions specific to AntTorrent: (1) alongside the content upload (file_upload / dir_upload_public), append the infohash beacon blob chunk to the same upload batch as described in Section 4.3 — implement this as a direct chunk_put in autonomi_ops.rs for now (it moves behind ebr_ops.rs put_beacon in Phase 9a). (2) After a successful upload, store the returned content_address in useAutonomiStore. That is all — certificate construction, personal_sign, EBR writes, and gossip are NOT part of this phase (v0.9: they move to Phase 9b, where the chain tip they depend on first exists; building them here produced certificates with no real prev to point at). Register all Tauri commands from autonomi_ops.rs in lib.rs. Replace the stub implementations in autonomiService.ts with real invoke() calls. The upload flow must use the external signer payment pattern from ant-ui's utils/payment.ts — port this file unchanged. Port the WalletConnect AppKit plugin from ant-ui. The wallet button should now show a real WalletConnect QR modal and display actual ANT balance from Arbitrum One. Test the full pin flow end-to-end: click pin, get real cost estimate, approve WalletConnect payment on mobile, confirm upload completes, beacon chunk exists at the computed address (verify with ant chunk get), content_address stored in useAutonomiStore, and the content retrievable by address."
+
+### Phase 7 — Node management UI and backend
+
+Goal: Users can run Autonomi nodes from the Nodes tab and earn ANT.
+
+Claude Code brief: "(1) Create node_ops.rs with Tauri commands: start_node(rewards_address: String), stop_node(node_id: String), get_nodes(), get_node_stats(node_id: String). These call the ant daemon REST API which is already running as the ant sidecar. (2) Create useNodeStore.ts as described in Section 7. (3) Create the nodes.vue page as described in Section 7 — NodeCard.vue, AddNodeDialog.vue, resource warning logic. (4) Add navigation to the nodes page in the app shell. (5) Connect the rewards address: when AddNodeDialog opens, pre-fill the rewards address from walletStore.connectedAddress. If no wallet connected, show a prompt to connect first. (6) Add the NodeEarningsIndicator to the toolbar. Test: add a node, confirm it appears as Running, confirm the ant daemon is managing the antnode process, confirm node stats update."
+
+### Phase 8 — Polish and integration testing
+
+Goal: Full end-to-end testing of all features together. Edge cases handled.
+- Test: download a torrent, pin it, retrieve it by Autonomi address.
+- Test: retrieve from Autonomi, verify content matches infohash — confirm success message.
+- Test: retrieve from Autonomi with deliberately wrong address — confirm verification failure error and content discarded.
+- Test: run a node, wait for first earnings, check wallet balance increases.
+- Test: insufficient ANT balance — confirm blocked with clear message.
+- Test: close app mid-upload — confirm 'Interrupted' state on restart.
+- Test: app launch with a qBittorrent port conflict — confirm fallback port used.
+- Test: app launch while the user's **own** qBittorrent is running on the first candidate port — confirm AntTorrent does not adopt it, and does not kill it on quit (see the adoption open question in §6).
+- Test: wallet disconnect while upload in progress — confirm graceful error.
+- Test: multi-file torrent pin — confirm directory upload with beacon in the same batch, and (once Phase 9b lands) the single signed certificate uploaded as a separate post-upload chunk. Confirm nothing extra appears inside the content directory.
+- Test: all platforms (Windows, macOS, Linux) — confirm sidecar binaries correct.
+
+### Phase 9a — EBR layer (POST-POC — do not implement until POC is validated)
+
+Goal: Existence-Bit Register operations are live. Community tip register updates on every pin. Per-infohash open register enables direct address lookup. Beacon checks work.
+
+Claude Code brief: "Implement ebr_ops.rs with all EBR commands defined in Section 8.3. The EBR primitive works as follows — read Section 8.2 in full before starting: (1) Each register has a seed derived via HKDF-SHA256. Community tip register seed: HKDF(domain='anttorrent:community-tip:v1', ikm=COMMUNITY_TIP_REGISTER_SEED). Per-infohash register seed: HKDF(domain='anttorrent:infohash-register:v1', ikm=infohash_bytes). (2) From each seed, derive 512 marker addresses per group: marker_addr(group, i) = BLAKE3(HKDF(seed, info=group_index_bytes || i_bytes)). Write a bit by uploading the marker content (the 32-byte HKDF output) via client.chunk_put. Read a bit via client.chunk_exists(marker_addr). (3) Constant-weight encoding: always upload exactly 64 markers per group (chosen by combinadic/unranking of the value). Commit by uploading a separate commit marker after all 64 data markers. Read: find the highest committed group (frontier search), probe all 512 addresses in parallel, decode the 64 present ones. (4) For the community tip register: value is the chain tip Autonomi address (256-bit XorName). After every successful pin, write a new group with the new tip address. (5) For per-infohash open registers: seed is derivable by anyone from the infohash. Value is the signed certificate Autonomi address. Any pinning user writes a new group entry. Readers collect all committed groups (all valid entries, not just the frontier). (6) Consolidate the beacon path into ebr_ops.rs: Phase 6 wrote the beacon via a direct chunk_put in autonomi_ops.rs; move that behind put_beacon, and wire check_beacon into the discovery flow. Test: pin a torrent, then call check_beacon — should return 'available'. Call read_infohash_register — should return the signed certificate address. Call fetch_certificate on that address — should return the signed, populated certificate."
+
+> ⛔ Claude Code — important: The HARDCODED_APP_SECRET_32_BYTES for the community tip register seed must be a fixed, known constant built into the AntTorrent binary — NOT randomly generated per install. All AntTorrent clients worldwide must derive the same community register address. Choose 32 random bytes at project inception, encode as a hex constant in the codebase, and never change it. This constant is not secret — it is public by nature of being in the binary — but it is domain-specific so it cannot be confused with any other protocol's registers.
+
+### Phase 9b — x0x gossip + chain traversal discovery
+
+Goal: The community index chain traversal, x0x gossip, and Discover page are all live. x0xd is already running as a sidecar from Phase 2 — this phase wires it into the application logic.
+
+Claude Code brief: "(0) Certificate creation and signing — moved here from Phase 6 (v0.9): after a pin's content upload completes, build the pin certificate JSON per Section 4.2 (prev = current known chain tip from x0x poll / EBR read, or empty string for genesis), obtain the EIP-191 signature via WalletConnect personal_sign, upload the certificate as a standalone chunk_put, and store certificate_address as the new chainTip in useAutonomiStore. (1) Implement x0x_ops.rs: three Tauri commands — publish_tip_gossip(tip_address, infohash, name) which POSTs to x0xd /publish with topic 'anttorrent.pins'; subscribe_gossip() which connects to x0xd's SSE /events endpoint and forwards matching topic messages to the Vue layer via Tauri event emit('x0x-pin-event', payload); and get_x0x_status() which calls x0xd /health and returns the online peer count. Read x0xd's api.port and api-token from the path stored in app config. (2) Implement the chain traversal commands in discovery_ops.rs: fetch_certificate(address) which downloads and deserialises a pin certificate JSON from Autonomi; traverse_chain(tip_address, limit) which walks backwards via prev pointers up to limit entries, stopping at any already-cached address. (3) Implement useDiscoveryStore.ts as described in Section 8.6. On startup: read EBR community tip (invoke read_community_tip — now live from Phase 9a); call traverse_chain to sync new certificates into local cache; subscribe to x0x gossip. On gossip event: fetch certificate, verify signature matches signer_address, update cache. (4) Implement the Discover page (pages/discover.vue) per Section 8.7. (5) Update AutonomiBadge to show beacon/register states per Section 8.4. (6) Wire publish_tip_gossip into the post-pin flow in autonomi_ops.rs. Non-blocking. (7) Add wallet reputation tracking to useDiscoveryStore: track per-signer-address valid/invalid certificate counts. Certificates from addresses with a history of invalid entries are shown with a warning badge in the Discover feed."
+
+## 7. Node Management
+
+### 7.1 What nodes do
+
+Autonomi nodes contribute disk space and bandwidth to the decentralised storage network. In return, the network pays ANT token rewards to the node operator's Ethereum address. Rewards are proportional to the amount of data stored and served.
+
+For AntTorrent users, running nodes is the path to earning ANT without purchasing tokens — enabling them to eventually pin files at no out-of-pocket cost. This is the core economic loop of the product.
+
+### 7.2 How the node system works technically
+
+The ant daemon (already running as a sidecar) manages node processes. It:
+- Downloads the antnode binary on first use and keeps it updated.
+- Starts and stops antnode instances as directed via its REST API.
+- Assigns each node a unique port (dynamic port discovery — no manual configuration).
+- Tracks node state (status, PID, uptime, version) and per-node config including the rewards address and metrics port.
+
+> ⛔ **Corrected (v1.1) — the daemon does NOT report earnings.** Earlier revisions listed "reports earnings per node (cumulative ANT paid to the rewards address)" as a daemon capability. It is not one. The REST surface returns `status`, `pid`, `uptime_secs`, `version` and node config — there is no earnings, rewards-received, or balance field anywhere in it. ant-ui's own node store declares an optional `earnings?: string` on its node type and nothing ever populates it. Every earnings feature in this document depends on a data source that does not yet exist: the toolbar indicator (§3.3), the Nodes summary bar (§7.3), `useNodeStore.totalEarned` (§7.6), and the "run nodes → earn ANT → pin for free" loop in user stories 2 and 3 (§1.3). See §7.10 before building any of them.
+
+AntTorrent's node_ops.rs communicates with the ant daemon REST API to expose these capabilities as Tauri commands. The Vue frontend never communicates directly with the ant daemon — it always goes through Tauri invoke.
+
+### 7.3 Nodes page layout
+
+The Nodes page is a full-width panel accessible from the top-level navigation. It has three zones:
+
+| Zone | Content |
+|---|---|
+| Summary bar (top) | Total nodes running, total storage contributed, total ANT earned (all time), current ANT balance (from wallet store). 'Add Node' button on the right. |
+| Node table (centre) | One row per node. Columns: Status indicator, Node ID (abbreviated peer ID), Uptime, Connected peers, Storage used, ANT earned (this node). Actions: Stop / Remove buttons per row. |
+| Resource guide (bottom) | Static advisory text: recommended maximum nodes based on available RAM, note that nodes perform better on stable connections and machines left running continuously. |
+
+### 7.4 Node status values
+
+| Status | Colour | Meaning |
+|---|---|---|
+| Starting | Amber | Node process is launching. Not yet connected to network. |
+| Running | Green | Node is connected to peers and actively serving data. |
+| Stopping | Amber | Stop command sent, process shutting down. |
+| Stopped | Grey | Node is not running. Row remains visible, can be restarted. |
+| Error | Red | Node process exited unexpectedly. Error message shown on hover. |
+
+### 7.5 Add Node dialog
+
+Opens when user clicks 'Add Node'. Contains:
+- Rewards address field — pre-filled with the connected wallet address. Read-only if wallet connected, editable if not (with a note to connect wallet for automatic fill).
+- Storage limit field — optional. Slider or text input, in GB. Default: no limit (uses available disk). Recommended: set a limit to avoid filling the disk.
+- Resource warning — shown if the recommended maximum node count for this machine would be exceeded. Counts running qBittorrent, ant daemon, and x0xd as baseline resource users before adding antnode instances.
+- Confirm / Cancel buttons.
+
+### 7.6 useNodeStore specification
+
+| Property / action | Type | Description |
+|---|---|---|
+| nodes | Ref<NodeStatus[]> | Array of all known nodes (running and stopped). Persisted to disk. |
+| hasRunningNodes | ComputedRef<boolean> | True if any node has status 'Running'. |
+| totalEarned | ComputedRef<number> | Sum of earned ANT across all nodes. **⚠ No data source — see §7.10.** |
+| fetchNodes() | async action | Reads `GET /api/v1/nodes/status`. Updates nodes array. Called on page load and every 10s when hasRunningNodes is true. |
+| addNodes(rewardsAddress, count) | async action | `POST /api/v1/nodes`. Registers node(s) with status 'Stopped'; does **not** start them (§7.7). |
+| startNode(nodeId) | async action | `POST /api/v1/nodes/{id}/start`. Updates node status to 'Starting'. |
+| stopNode(nodeId) | async action | `POST /api/v1/nodes/{id}/stop`. Updates node status to 'Stopping'. |
+| removeNode(nodeId) | async action | `DELETE /api/v1/nodes/{id}`. Only valid for stopped nodes. |
+
+> ℹ **Note (v1.1).** `nodeId` is a `number` throughout, not a string. And this store is a **port of ant-ui's existing `stores/nodes.ts`** (~21 KB, already implementing polling, status reconciliation, and the full add/start/stop/remove lifecycle), re-skinned for Vuetify — not a new build.
+
+### 7.7 node_ops.rs Tauri commands — specification
+
+> ℹ **Resolved (v1.1) — this table has been rewritten against the real API.** §9.3 previously asked for the ant daemon's node-management API spec. It exists, it is REST, and it is **already implemented in typed TypeScript** in ant-ui's `utils/daemon-api.ts` — which is the authoritative reference, not this table. The earlier version of this table was invented and got the paths, the shapes, and the ID type wrong.
+
+Real endpoint surface, as implemented in `utils/daemon-api.ts`:
+
+| Operation | Endpoint | Notes |
+|---|---|---|
+| Daemon status | `GET /api/v1/status` | Returns `{running, pid, port, uptime_secs, nodes_total, nodes_running, nodes_stopped, nodes_errored}` |
+| All node statuses | `GET /api/v1/nodes/status` | Returns `{nodes: NodeStatusSummary[], total_running, total_stopped}` |
+| One node, full detail | `GET /api/v1/nodes/{id}` | Config + runtime state |
+| Add node(s) | `POST /api/v1/nodes` | Body takes `count`, `rewards_address`, `network_id`, `binary_source`, `bootstrap_peers`, `env_variables`, optional `node_port` / `metrics_port` / `data_dir_path` / `log_dir_path`. Returns `{nodes_added}` |
+| Start one | `POST /api/v1/nodes/{id}/start` | |
+| Stop one | `POST /api/v1/nodes/{id}/stop` | |
+| Start all | `POST /api/v1/nodes/start-all` | No equivalent in the old table |
+| Stop all | `POST /api/v1/nodes/stop-all` | No equivalent in the old table |
+| Remove | `DELETE /api/v1/nodes/{id}` | |
+
+Three differences from the old table that will break code written against it:
+
+- **All paths are prefixed `/api/v1/`.** The old table omitted the prefix entirely.
+- **`node_id` is a `number`, not a `String`.** Type it `u32` in Rust, not `String`.
+- **Adding and starting are separate operations.** There is no single `start_node(rewards_address)`. `POST /api/v1/nodes` *registers* one or more nodes (note `count` — it is a batch call), then `POST /api/v1/nodes/{id}/start` runs one. `AddNodeDialog` (§7.5) must drive both, and its "Confirm" is two round-trips.
+- **`GET /nodes/{id}/stats` does not exist**, and no endpoint returns earnings. Per-node runtime detail comes from `GET /api/v1/nodes/{id}`. See §7.10.
+
+> ⚠ **Open question (v1.1) — typed commands, or keep the existing proxy?** ant-ui's frontend does not use per-operation Tauri commands for nodes. It calls the daemon through a single generic `daemon_request(url, method, body)` command in `lib.rs`, which validates that the host is localhost (SSRF guard) and proxies the HTTP call, plus a separate SSE proxy for live events. That already works end-to-end and satisfies §2.3's "the Vue layer never talks to the daemon directly" — but only in spirit, since it is a generic HTTP tunnel rather than the typed `node_ops.rs` command surface §5.3 asks for. Decide before Phase 7: **(a)** keep `daemon_request` and port `daemon-api.ts` on top of it — near-zero work, weaker boundary; or **(b)** write typed `node_ops.rs` commands and have the frontend call those — more work, and the boundary is enforced by the type system rather than by convention. Whichever is chosen, `node_ops.rs` is a port-and-extend job, not a from-scratch build (§2.2 was right; §5.3's "written from scratch" was wrong and has been corrected).
+
+### 7.8 Resource management
+
+Running too many nodes alongside active torrenting can degrade performance. The recommended approach:
+- Show a resource warning in AddNodeDialog if the user attempts to add a node that would exceed a recommended count. The recommended count is calculated as: floor(available_system_RAM_GB / 0.5) capped at 5 for a v1 default.
+- Display current RAM usage and disk usage in the Nodes page summary bar so users can make informed decisions.
+- Do not enforce a hard cap — inform and advise, do not block.
+
+> ⚠ Open question: Research the actual RAM and disk requirements per antnode instance at the current network version. The 0.5GB estimate above is provisional. Correct this before Phase 7 build begins.
+
+### 7.9 Integration with wallet
+
+The wallet address and node management are tightly coupled. These are the integration points:
+- walletStore.connectedAddress is passed as the default rewards_address in AddNodeDialog.
+- walletStore.antBalance is displayed in the Nodes page summary bar alongside earnings.
+- If the user disconnects their wallet while nodes are running, nodes continue running (rewards still go to the address they were started with). A non-blocking notice is shown: 'Wallet disconnected — nodes are still running and earning to the original rewards address.'
+- The NodeEarningsIndicator in the toolbar reads from useNodeStore.totalEarned. It is only rendered when useNodeStore.hasRunningNodes is true.
+
+### 7.10 Earnings data source — UNRESOLVED, decide before Phase 7
+
+> ⚠ **Open question (v1.1). This is a product decision, not a lookup.** As established in §7.2, the ant daemon exposes no earnings data. Everything in this document that displays ANT earned is therefore currently unimplementable as specified. This is not a small gap — node earnings are half the product's stated value proposition (§1.1) and the whole of user stories 2 and 3 (§1.3).
+
+Two candidate sources, neither yet validated:
+
+**Option A — antnode's own metrics.** Each node is assigned a `metrics_port` by the daemon (the field is already present in the API and in ant-ui's node type), and antnode exposes Prometheus-format metrics there. If a rewards or payments-received counter is published, this gives true per-node attribution, which is what §7.3's per-node "ANT earned" column needs. Requires: confirming the metric exists at the current network version, scraping and parsing Prometheus text format in `node_ops.rs`, and handling nodes whose metrics port is unset. Per-node granularity is the reason to prefer this.
+
+**Option B — on-chain balance delta.** Watch the rewards address on Arbitrum One and attribute increases to node activity. Requires no new daemon capability and is trivially reliable at the aggregate level, but cannot attribute earnings to a specific node when several share one rewards address — which is the default, since §3.4 step 5 auto-fills every node with the connected wallet address. Would support the toolbar indicator and the summary bar, but not the per-node column.
+
+Resolve by testing Option A against a running antnode. If the metric exists, take A. If it does not, take B and **remove the per-node earnings column from §7.3**, keeping earnings aggregate-only — do not ship a column that silently reads zero. Either way, decide before Phase 7 is briefed; the answer changes the Nodes page layout, not just its plumbing.
+
+## 8. Discovery Layer
+
+This section defines how AntTorrent enables users — including those who did not pin the file — to discover whether a torrent is available on Autonomi, find its content address, and retrieve it. The discovery layer has three components for the POC. EBR (the fourth component) is deferred to post-POC — x0x gossip and chain traversal cover all POC user stories with acceptable performance.
+
+### 8.1 Overview: four-layer discovery
+
+| Layer | Mechanism | Permanence | Speed | Primary role |
+|---|---|---|---|---|
+| Infohash beacon | Single raw chunk on Autonomi keyed by infohash + marker | Permanent | Fast — 1 chunk probe | Binary yes/no: 'has this infohash ever been pinned?' No address. |
+| Per-infohash EBR register **(POST-POC — not in the POC build)** | Open EBR register, seed derivable from infohash, public-write | Permanent — each group's markers are immutable chunks | Medium — 512 parallel probes, ~1–3s. Cached after first read. | Direct address retrieval: returns signed certificate address without chain traversal. |
+| x0x gossip | Pub/sub topic 'anttorrent.pins' via x0xd daemon | Ephemeral — in-memory while peers online | Instant — push notification | Real-time tip updates; live 'what's being pinned' feed. Redundant with EBR; gracefully absent. |
+| Append-chain index | Linked list of pin certificates on Autonomi, tip tracked via community tip EBR register | Permanent — each certificate is an immutable chunk | Slow for full traversal; 1 GET in steady state (frontier cache) | Full metadata: name, size, infohash, content address, timestamp, signer. |
+
+#### Discovery flow for a given infohash
+
+1. Check beacon (1 fast chunk probe). Not present → almost certainly not pinned. Present → proceed.
+2. Query x0x gossip peers for the certificate address associated with this infohash. If online peers have seen this pin, they return the certificate_address immediately. Fetch and verify the certificate.
+3. If no x0x peers have the certificate address: traverse the chain index from the known tip. Walk backwards until the infohash is found in the chain. Slower but complete and permanent.
+
+In practice, steps 2 and 3 cover the vast majority of cases once the network has any activity. The DHT BEP 44 fallback is for rare bootstrap scenarios only.
+
+### 8.2 Existence-Bit Register (EBR) primitive — POST-POC ONLY
+
+EBR is a technique for emulating a mutable pointer on a fully immutable network, implemented using ant-core's chunk_put and chunk_exists primitives. It was first described in the sonar-ants project (github.com/rid-dim/sonar-ants/blob/master/CONCEPT.md) and validated against the live Autonomi mainnet in June 2026.
+
+#### Core mechanism
+
+Content-addressed storage means the only information a precomputable address can carry is presence vs absence — one bit. AntTorrent exploits this:
+
+seed S (32 bytes, domain-specific)
+
+marker_content(group, i) = HKDF-SHA256(S, info = group_index || i_as_bytes)  // 32 bytes
+
+marker_addr(group, i)    = BLAKE3(marker_content(group, i))                  // XorName
+- Setting bit i: client.chunk_put(marker_content(group, i)) — uploads the 32-byte preimage
+- Reading bit i: client.chunk_exists(marker_addr(group, i)) — true = 1, false = 0
+- Write protection: third parties know only the address (a hash), not the preimage — they cannot set bits. Only the seed holder can write.
+- Z-channel property: bits only go 0→1, never back. An observed 1 is permanent and certain.
+
+#### Constant-weight encoding
+
+Rather than raw bitmap encoding, AntTorrent uses constant-weight (combinadic) encoding: a group of 512 marker addresses, of which exactly 64 are uploaded per write. This gives approximately 274 bits of capacity — enough for a 256-bit Autonomi address plus a checksum — and has several critical properties:
+- Always exactly 64 uploads per group write. 64 = ant-core's Merkle batch threshold → every group write is one EVM transaction.
+- Integrity detection: if fewer than 64 ones are found when reading, the write is incomplete or under churn — retry rather than mis-decode silently.
+- Spurious 1s are impossible (seeds are private for owner registers, and for open registers the cost of spurious writes deters casual attackers).
+
+#### Commit markers and atomicity
+
+Each group has a separate commit marker (a 65th derived address). The owner uploads all 64 data markers first, then the commit marker. Readers only decode groups with a confirmed commit marker, ensuring atomicity — no partial reads.
+
+#### Register chain and continuation
+
+A register definition contains 100 groups plus 100 commit markers (published once as an immutable chunk). Group exhaustion: G99 is reserved to point to the next register definition, allowing indefinite continuation.
+
+### 8.3 EBR register types in AntTorrent — POST-POC ONLY
+
+| Register type | Seed derivation | Write access | Reader semantics | Attack surface |
+|---|---|---|---|---|
+| Community tip register | HKDF(domain='anttorrent:community-tip:v1', ikm=HARDCODED_APP_SECRET_32_BYTES). Same constant in all AntTorrent binaries. | Any AntTorrent user (open register — seed computable from domain string) | Frontier-only: highest committed group is the current chain tip address. | Groups can be burned (flooded with >64 ones) by anyone. Mitigation: register migrates via app update when exhausted. The constant is in the binary — not user-derivable from a human-readable string, slightly raising the cost of targeted attack. |
+| Per-infohash open register | HKDF(domain='anttorrent:infohash-register:v1', ikm=infohash_bytes). Computable by anyone with the infohash. | Any AntTorrent user (fully open) | All-entries: collect all valid committed groups. Each entry is a signed certificate address from a different user who pinned this torrent. | Groups can be burned or flooded. Mitigation: fallback to chain index. Verify each certificate's signature and content before use. |
+| App update register | Hardcoded opaque constant, known only to AntTorrent maintainers. NOT derivable from any public string. | AntTorrent maintainers only (private-seed register) | Frontier-only: highest committed group is the current release manifest address. | Targeted burn attack would prevent updates. Mitigation: obscured seed, conventional HTTPS fallback update endpoint, minisign signature on all release manifests — seed compromise alone cannot deliver malicious updates. |
+
+### 8.4 ebr_ops.rs Tauri command specification — POST-POC ONLY
+
+| Command | Parameters | Returns | Notes |
+|---|---|---|---|
+| write_ebr_tip | tip_address: String | Result<(), String> | Writes a new group to the community tip EBR register. Called after every successful pin. Exactly 64 marker chunk_puts + 1 commit marker. Uses Merkle batch — 1 EVM tx. Non-blocking on the UI; failure logged. |
+| read_ebr_tip | (none) | Result<Option<String>, String> | Reads frontier of community tip register. In steady state: 1 existence probe (is next commit marker set?). On cache miss: 512 parallel probes. Returns chain tip address or None if register empty. |
+| write_infohash_register | infohash: String, cert_address: String | Result<(), String> | Writes one group to the per-infohash open register with value = signed certificate address. Called after signing completes (post-upload). 65 marker chunks included in post-upload batch. |
+| read_infohash_register | infohash: String | Result<Vec<RegisterEntry>, String> | Reads all committed groups from per-infohash open register. Returns Vec of { cert_address, valid: bool }. Probes all 512 addresses per group in parallel. Results cached permanently (monotonic). |
+| put_beacon | infohash: String, version: u8 | Result<(), String> | Uploads beacon chunk (infohash_bytes + 'ANTTORRENT_PIN_v1') via chunk_put. Included in main upload Merkle batch. |
+| check_beacon | infohash: String, version: u8 | Result<BeaconStatus, String> | Calls chunk_exists on beacon address. BeaconStatus: 'not_pinned' \| 'available'. Fast single-probe. |
+| read_update_register | (none) | Result<Option<ReleaseManifest>, String> | Reads frontier of app update register. Returns latest release manifest if newer than current version. Manifest must be minisign-verified before acting on it — reject if signature invalid. |
+
+### 8.5 Security analysis and attack mitigations
+
+#### Attack 1 — Community tip register flooding (medium risk)
+
+Any user can write to the community tip register (it is an open register). A malicious actor can burn groups by uploading >64 markers to a group, making it permanently invalid. The 65:1 cost asymmetry (1 chunk to burn, 65 to write a valid group) means sustained attacks are economically feasible.
+- Mitigation A: the register migrates. When the community tip register is exhausted or heavily attacked, AntTorrent ships an app update pointing to a fresh register definition. The old chain history remains permanently readable on Autonomi; only the tip pointer moves.
+- Mitigation B: the COMMUNITY_TIP_REGISTER_SEED is not publicly derivable from a human-readable string. An attacker must extract it from the binary, raising the effort cost slightly.
+- Mitigation C: false-tip entries (valid 64-chunk groups pointing to garbage) are self-correcting — clients verify that the decoded address is a real, fetchable pin certificate. Invalid certificates are skipped when traversing the chain.
+
+#### Attack 2 — Per-infohash register: false content addresses (HIGH risk — must mitigate)
+
+The per-infohash open register seed is derivable by anyone from the infohash. A malicious actor can write a valid group pointing to a malicious or incorrect Autonomi address. A user who retrieves from that address without verification could receive wrong or harmful content.
+
+> ⛔ Claude Code — important: Content verification against the infohash is the PRIMARY defence against this attack and is mandatory. See Section 4.3 for the full content verification specification. Never mark an Autonomi retrieval as successful without verification. This single requirement eliminates the highest-risk attack vector.
+
+- Secondary mitigation: each register entry is a signed certificate address, not a raw content address. Clients fetch the certificate, verify the signature, then fetch the content and verify against the infohash. A certificate with an invalid signature is discarded. A certificate with a valid signature but mismatched content implicates a specific wallet address.
+- Tertiary mitigation: wallet reputation tracking in useDiscoveryStore. Certificates from wallet addresses with a history of invalid/mismatched entries are shown with a 'Untrusted source' warning badge. After N consecutive failures from an address, entries from that address are filtered by default (user can override).
+
+#### Attack 3 — Per-infohash register flooding (low-medium risk)
+
+An attacker can burn per-infohash register groups for popular torrents (Ubuntu ISOs, popular software), preventing legitimate entries from being written. Cost: ~65 chunks per group burned.
+- Mitigation: the infohash beacon (Section 4.3) and chain index (Section 8.6) remain available as fallbacks when the per-infohash register is exhausted. The register is a fast-path convenience; its unavailability degrades speed, not correctness.
+- Accept: no protocol-level fix for this attack. The economic cost bounds it (~$0.01–0.10 per register exhausted at current chunk prices). Document as a known limitation.
+
+#### Attack 4 — Malicious private-register owner: false chain index entries (low risk)
+
+A legitimate user with a history of valid pins could begin inserting false certificates into the community chain — claiming popular torrents are pinned at non-existent or malicious addresses. Because they have a reputation history, automated filtering would rate them highly initially.
+- Mitigation: signed certificates and wallet reputation tracking catch this over time. The bad certificates remain permanently in the chain but clients can be updated to filter the offending address after detection.
+- Mitigation: content verification catches attempts to point to malicious content. The permanent nature of the false certificates is the main residual harm — reputational for the protocol, not safety-critical for users who verify content.
+
+#### Chain healing — merge certificates
+
+When a pinner detects multiple chain tips via x0x gossip, they perform a healing step before writing their own certificate. This keeps the chain unified over time and ensures future traversers only need to follow one chain.
+- Poll x0x gossip for 2-3 seconds at pin time to collect all currently announced tips.
+- If only one tip is found: use it as prev normally.
+- If multiple tips are found: for each tip, fetch the tip certificate and read its pinned_at timestamp and prev pointer.
+- Traverse each branch back up to 50 levels to ensure all recent certificates are in local cache and no branch is missing pins.
+- Write a merge certificate: a certificate where prev is an array referencing ALL known tips. Upload it as a chunk_put. This permanently unifies the branches.
+- Write the actual pin certificate with prev = merge_certificate_address.
+- Broadcast the new tip (pin certificate address) via x0x gossip.
+
+Chain selection heuristic: when multiple tips are known and no merge has happened yet, clients select the tip with the most recent pinned_at timestamp as the canonical chain to extend. This is a hint only — all branches are captured in the local cache regardless of which is selected as canonical.
+
+#### Natural bad actor resistance
+
+False chains fail structurally without requiring active moderation:
+- Content verification rejects false pins — any certificate pointing to wrong or malicious content is detected at retrieval time and the certificate flagged.
+- No rational user extends a false chain — extending it costs real ANT tokens, and pins on it are unverifiable, so the chain attracts no organic growth.
+- The most complete chain wins adoption naturally — pinners who want their content found will choose the chain where discovery works, which is the legitimate chain.
+- Merge certificates absorb false forks — even if a bad actor creates a fork, the next legitimate pinner's merge certificate incorporates it, and its false certificates are simply skipped during traversal (content verification fails, they are not added to local cache).
+
+#### Attack 5 — App update register (critical infrastructure — must protect)
+
+A successful attack on the app update register could deliver a malicious AntTorrent update. The register seed is private (known only to maintainers), but compromise is possible.
+- Mitigation A: seed and signing key are SEPARATE. The EBR register seed controls the pointer only. Release manifests are additionally signed with an offline minisign key stored air-gapped. Seed compromise alone cannot deliver a malicious update — the client rejects any manifest without a valid minisign signature.
+- Mitigation B: HTTPS fallback. If the Autonomi update register is unreachable or exhausted, the app falls back to a conventional HTTPS update endpoint. The Autonomi path is preferred but not the only path.
+- Mitigation C: multi-party signing. The offline minisign key requires M-of-N signatures from AntTorrent maintainers before a release manifest is signed. Implement this before shipping the update register.
+
+> ⚠ Open question: The app update register is not in scope for v1. Implement it only after Phase 9b is stable and the EBR implementation has been tested on mainnet. Do not ship the update register in production until minisign verification and HTTPS fallback are both implemented and tested.
+
+### 8.6 The append-chain index
+
+The append-chain is a linked list of signed pin certificates stored permanently on Autonomi. Every certificate contains a prev pointer to the previous certificate, forming a traversable history of all pins made by any AntTorrent user. The chain tip is tracked via the community EBR tip register (Section 8.3).
+
+#### Chain tip management
+
+- useAutonomiStore.chainTip stores the locally known tip address, persisted to disk.
+- On startup: read cached chain tip from disk. Subscribe to x0x gossip topic anttorrent.pins to receive any newer tips from peers. Call traverse_chain from the known tip to sync new certificates into local cache.
+- On pin: publish the new certificate_address to x0x gossip topic anttorrent.pins. Update local chainTip. No EBR write in POC.
+- x0x gossip (Section 8.7) provides real-time tip updates as a complementary layer. If x0xd is unavailable, EBR is sufficient.
+- DHT BEP 44 tip: last-resort bootstrap. After each pin, write the certificate_address to BEP 44 DHT via put_dht_tip(). Re-announced every 45 minutes. Used by new installs with no x0x peers and no local cache. **⚠ Contingent (v1.1) — this describes settled design, but §9.5 has never confirmed the capability exists. Do not implement, and do not treat the DHT path as available, until §9.5 is resolved.**
+
+#### Chain fork handling
+
+Two users pinning simultaneously may both write a new group to the community tip register with the same prev pointer, creating a fork. Both forks are permanently stored on Autonomi. AntTorrent handles forks by accepting all valid certificates from both branches into the local cache. The locally known chainTip follows whichever tip was received first (EBR read or x0x gossip). Fork detection is not required — the local cache is a union of all discovered certificates, regardless of which chain branch they came from.
+
+### 8.7 x0x gossip integration
+
+| Use case | x0x operation | Detail |
+|---|---|---|
+| Publish new tip on pin | POST /publish, topic: 'anttorrent.pins' | Payload: JSON { tip: '<cert_address>', infohash: '<hex>', name: '<torrent_name>', signer: '<wallet_address>' }. Non-blocking — failure does not affect pin. |
+| Subscribe to tip updates | POST /subscribe + SSE /events | On receiving a message, call fetch_certificate(tip). Verify certificate signature. Update localCache and chainTip. Redundant with EBR; x0x is faster (push vs poll). |
+| Live pins feed on Discover page | SSE /events filtered to 'anttorrent.pins' | Render incoming pin announcements in real time. Show signer address and trust indicator. |
+
+> ✅ Claude Code — tip: x0x gossip is complementary to EBR, not a replacement. If x0xd is offline, the EBR community tip register provides the same information on the next poll cycle. Never block the discovery flow waiting for a x0x response.
+
+### 8.8 discovery_ops.rs Tauri command specification
+
+| Command | Parameters | Returns | Notes |
+|---|---|---|---|
+| fetch_certificate | address: String | Result<PinCertificate, String> | Downloads and deserialises a signed pin certificate JSON from Autonomi. Verifies that signature field is a valid EIP-191 signature over the expected message from signer_address. Returns error if signature invalid. |
+| traverse_chain | tip_address: String, limit: u32 | Result<Vec<PinCertificate>, String> | Walks chain backwards via prev pointers. Calls fetch_certificate at each step. Stops at already-cached addresses. Returns all new, signature-verified certificates. |
+| verify_content | local_path: String, infohash: String, sample_only: bool | Result<VerifyResult, String> | Verifies downloaded content against infohash piece hashes. If sample_only: checks first, last, and 10% random pieces. If not: full verification. Returns { verified: bool, pieces_checked: u32, pieces_total: u32 }. |
+| get_dht_tip | (none) | Result<Option<String>, String> | Last-resort: fetches chain tip from BEP 44 DHT. Used only on fresh install with no EBR cache and no x0x peers. |
+| put_dht_tip | tip_address: String | Result<(), String> | Writes chain tip to BEP 44 DHT. Called after pin as secondary announcement. Re-announced every 45 minutes. |
+
+### 8.9 useDiscoveryStore specification
+
+| Property / action | Type | Description |
+|---|---|---|
+| chainTip | Ref<string> | Address of most recently known pin certificate. Persisted to disk. |
+| localCache | SQLite / JSON cache | Union of all known certificates from all sources, keyed by infohash. Fields: infohash, autonomiAddress, name, sizeBytes, pinnedAt, certificateAddress, signerAddress, signatureVerified. |
+| beaconCache | Ref<Map<string, BeaconStatus>> | In-memory: infohash → beacon check result. Monotonic (never goes from 'available' back to 'not_pinned'). |
+| registerCache | Ref<Map<string, RegisterEntry[]>> | In-memory: infohash → list of valid per-infohash register entries (signed certificate addresses). Monotonic. |
+| signerReputation | Ref<Map<string, ReputationEntry>> | Per-signer-address counts: { validPins: number, invalidPins: number, flagged: boolean }. Persisted to disk. |
+| recentPins | ComputedRef<PinCertificate[]> | Last 50 localCache entries ordered by pinnedAt descending. |
+| syncChain() | async action | Reads EBR tip, calls traverse_chain, inserts new signature-verified certificates into localCache. |
+| checkBeacon(infohash) | async action | Calls check_beacon. Updates beaconCache. |
+| readInfohashRegister(infohash) | async action | Calls read_infohash_register, fetches and verifies each returned certificate, updates registerCache and localCache. |
+| searchByInfohash(infohash) | sync function | Returns CachedPin \| null from localCache. |
+| searchByName(query) | sync function | Returns CachedPin[] from localCache matching name LIKE %query%. |
+| onGossipMessage(msg) | action | On x0x event: calls fetch_certificate, verifies signature, updates localCache and chainTip. Updates signerReputation. |
+| recordVerificationResult(signerAddress, valid) | action | Updates signerReputation for a signer address. If invalid count exceeds threshold (default 3), sets flagged = true. Flagged entries shown with warning in Discover feed. |
+
+### 8.10 Discover page specification
+
+First-user bootstrap: If no x0x peers are available and no local chain tip exists (first-ever AntTorrent user, or fresh install with no cached state), the Discover page shows: 'No community pins discovered yet. Pin a torrent to start the community index.' This is expected behaviour for early adoption. Once the first pin exists and its certificate_address is broadcast via x0x, all subsequent users will find it.
+
+| Zone | Content |
+|---|---|
+| Search bar (top) | Input accepting torrent name, infohash (40 or 64 char hex), or magnet link. 'Check' triggers: (1) beacon check, (2) per-infohash register read, (3) localCache search. Results shown inline with trust indicators (signature verified badge, signer address, reputation indicator). |
+| Live feed (centre) | Scrollable list of recently pinned content from localCache (newest first). Each entry: name, size, pinned date, signer address (abbreviated + reputation badge), Autonomi address (copy), 'Retrieve' button. Real-time x0x updates push new entries to top. |
+| Index status (bottom) | Total pins indexed, EBR community tip address (abbreviated), last sync time, x0x status (peer count), 'Sync now' button. If x0xd offline: 'Gossip offline — EBR polling active' in amber (not an error). |
+
+> ⚠ Open question: x0x sidecar availability: confirm pre-built x0x binaries exist for all target platforms. x0x is now complementary rather than load-bearing for discovery — if binaries are unavailable for a platform, EBR-only mode is acceptable for v1 on that platform.
+
+
+### 8.11 Post-POC options considered but not in scope for v1
+
+Two mechanisms from the wider Autonomi ecosystem solve adjacent problems well. Neither is needed for the POC; both are recorded here so they are not rediscovered from scratch later.
+
+**AntTP — HTTP gateway for streaming and preview.** [`github.com/traktion/AntTP`](https://github.com/traktion/AntTP) is a Rust/Actix HTTP server that serves Autonomi archives as `/{archive_address}/{file_name}` with directory listings, HTTP Range (206) and HEAD support. AntTorrent does **not** need it for core retrieval — the Tauri backend calls `ant-core` directly and has no browser in the retrieval path. Where it becomes interesting is **preview before download**: Range support means a pinned video could be streamed or scrubbed without first fetching the whole object, which is a genuinely compelling feature for a torrent audience evaluating a pin. If adopted later, two constraints apply: run it as a service sidecar on localhost (default port 18888), and pin a release that targets the 2.0 libraries — AntTP's pointer, PNR (pointer name resolution) and bookmark features are 1.0-era and must not be used, and releases through February 2026 targeted 1.0. Media served this way should be remuxed to H.264+AAC MP4 with `-movflags +faststart`, or range-based seeking will not work.
+
+**On-chain calldata index (the "chainmark" pattern).** Documented normatively in `etchit-android/docs/chainmark-format-v1.md`. The insight is that AntTorrent is *already* paying on Arbitrum One, so the chain is already present as a permanent, wallet-scoped, append-only log. Entries are `(content_address, title, timestamp, action)` tuples, AES-GCM encrypted off-chain and written as transaction calldata; readers replay them chronologically. The encryption key is derived from a wallet signature over a fixed message, so any device holding the same wallet re-derives the same key with one signature and no key transfer. Each transaction is sent to a fresh, deterministic, provably-unowned recipient derived as `SHA-256("…/recipient" || nonce)[12:32]`, with the same nonce embedded in the calldata — readers recompute it and **structurally reject** a mismatch before attempting any AEAD operation, filtering junk with no key access at all. That rejection pattern is worth borrowing regardless of whether the index itself is adopted.
+
+For AntTorrent this solves **"my pins, on my other device"** with implementation risk close to zero — no combinadic encoding, no frontier search, no commit markers, no fork resolution. It does **not** replace the community index: the format is strictly per-wallet and clients must not merge across wallets. It also costs one L2 transaction per entry and leaks a transaction-graph fingerprint even though contents are encrypted. The natural fit is as a **durable personal layer** alongside the existing stack — on-chain index for the user's own pin history, x0x for real-time sharing, beacons for fast existence checks, and the certificate chain for the community index.
+
+## 9. Outstanding Questions
+
+These must be resolved before or during the build phase indicated. Do not make assumptions.
+
+### 9.1 Before Phase 2 (architecture)
+
+> ⚠ Open question: Licensing: Confirm GPL-3.0 (VueTorrent) + GPL-3.0 (ant-ui) are compatible for combination as a new distributed application. Confirm ant-client and ant-node binary licences. x0x is dual-licensed MIT/Apache-2.0 — confirm this is compatible with GPL-3.0 combination. Obtain legal sign-off before any public release.
+
+> ℹ Resolved: qBittorrent legal disclaimer pre-acceptance: config key is [LegalNotice] Accepted=true in qBittorrent.ini/conf. Use --profile=<path> flag to keep AntTorrent's qBit config isolated from any existing user installation. Confirmed permitted under qBittorrent's GPL-2.0+ licence. Also resolved: pin qBittorrent to a specific version — check VueTorrent README for compatible API version before Phase 2. (v1.1: the acquisition script does not yet honour this — see the Phase 2 resolved block.)
+
+> ⚠ Open question: Platform priority: Which platform is developed and tested first — Windows, macOS, or Linux? This determines the first sidecar binary set to obtain and test. Recommendation: Windows first. The developer's primary platform is Windows 11, and the target user base (torrent community) is overwhelmingly Windows. Build and validate the POC on Windows. Linux and macOS builds are post-POC.
+
+### 9.2 Before Phase 6 (live Autonomi)
+
+> ℹ **Resolved (v1.0). Test on mainnet.** Autonomi mainnet on Arbitrum One is live and was used successfully for the Phase 1 and Phase 1.5 validations. **The Autonomi alpha test network is no longer available** — it was retired due to low usage, so there is no free end-to-end test environment. All Phase 6–9 testing therefore runs against mainnet with real ANT. This is acceptable: per-chunk storage costs are low, and the artifacts under test (beacons at ~37–49 bytes, certificates at a few hundred bytes, EBR marker chunks at 32 bytes) are the smallest objects the network stores. Budget a small ANT balance for testing and keep the cost-estimate call in the loop so no test upload is unbounded.
+
+> ⚠ Open question: Upload resumption: Confirm with ant-core documentation that partial uploads can be resumed (i.e. chunks already uploaded are not re-uploaded). If not supported in the current SDK version, the interrupted upload UX must show 'retry from scratch' rather than 'resume'.
+
+> ⚠ Open question: Large file ceiling: Is there a practical chunk-count ceiling for Merkle tree payment? What happens when a 100GB torrent folder is uploaded? Define expected duration and any timeout risks.
+
+> ℹ Resolved: chunk_exists equivalent confirmed via manual Phase 1.5 test (June 2026): ant chunk put stores a raw chunk without self-encryption, and BLAKE3(content) matches the network chunk address exactly — validated on mainnet. Existence can be checked via ant-core's chunk lookup without downloading. Retrieval (if ever needed) uses ant chunk get, not the file/DataMap download path.
+
+> ℹ Resolved: CONFIRMED via manual Phase 1.5 test (June 2026): ant chunk put uploads a raw chunk bypassing self-encryption. Tested with a small payload (infohash-sized bytes + marker string) on Autonomi mainnet — the resulting network address exactly equals BLAKE3(raw_payload_bytes), confirming deterministic, locally-computable addressing for raw chunks. The beacon design is validated as-is.
+
+> ⚠ **Open question:** Archive re-upload deduplication (cost). If a user pins a torrent whose files partly overlap content already stored on Autonomi — a re-download, a cross-seeded release, or a second torrent containing the same files — does the quote charge only for genuinely new chunks, or for everything? This determines whether cost estimates for overlapping pins are accurate and whether repeated pinning of similar content is cheap or expensive. Test with a deliberate partial-overlap upload before relying on either behaviour in cost-estimate UI copy.
+
+### 9.3 Before Phase 7 (nodes)
+
+> ℹ **Resolved (v1.1). Ant daemon REST API for node management.** The node lifecycle endpoints **are** exposed on the daemon's REST surface — they are not CLI-only. The full surface is enumerated in §7.7 and implemented, with types, in ant-ui's `utils/daemon-api.ts`; that file is the reference implementation and should be ported. Three corrections came out of reading it, all now folded into §7.7: paths are prefixed `/api/v1/`, `node_id` is a number, and adding a node is separate from starting it. **`GET /nodes/{id}/stats` does not exist and no endpoint returns earnings — see §7.2 and §7.10.**
+>
+> **Binary name resolved (v1.0):** the binary published in `ant-client` releases and acquired in Phase 2a is **`ant`** (verified: `ant --version` → `ant 0.2.9`). Current docs.autonomi.com additionally refer to a local daemon as `antd`; treat that as a docs-side naming question, not a blocker — AntTorrent bundles and starts `ant`.
+
+> ⚠ Open question: antnode resource requirements: Confirm actual RAM per node instance, disk per node instance, and bandwidth impact at current network version. Used to calibrate the resource warning in AddNodeDialog.
+
+> ⚠ Open question: Wallet disconnect while nodes running: Confirm that nodes continue earning to their original rewards address if the WalletConnect session expires. The wallet address is passed at node start — confirm it is stored by the ant daemon and does not require a live wallet session.
+
+### 9.4 Before Phase 9a — POST-POC (EBR layer deferred)
+
+> ⚠ Open question: EBR spike test required: before implementing ebr_ops.rs, run a spike on **mainnet** confirming (there is no free test network — the Autonomi alpha network was retired, and the spike's chunks are 32 bytes each so the cost is trivial): (a) 512 parallel chunk_exists probes complete in under 3s; (b) chunk_put of a 32-byte raw chunk works and is idempotent (re-upload returns AlreadyStored, no payment); (c) Merkle batch threshold is exactly 64 chunks in current ant-core version; (d) BLAKE3 addressing matches ant-core's compute_address function. If probe latency exceeds 5s on mainnet, reduce group size from n=512 to a smaller value and recompute encoding parameters before proceeding.
+
+> ⚠ Open question: HARDCODED_APP_SECRET: generate the 32-byte community tip register seed constant before Phase 9a begins. Use a CSPRNG (e.g. OpenSSL rand -hex 32). Record it in the project's private key store alongside the minisign keypair. Once the first user has pinned against the derived register address, this constant cannot be changed without migrating the community index.
+
+> ⚠ Open question: Combinadic encoding implementation: the constant-weight encoding (n=512, k=64) requires bignum arithmetic for unranking. The sonar-ants project (github.com/rid-dim/sonar-ants, crates/ebr/src/weight.rs) has a reference Rust implementation. Confirm its licence is compatible before copying. If not compatible, reimplement from the algorithm description in CONCEPT.md §2.2.
+
+> ⚠ Open question: Open register conflict rule: two users writing to the same per-infohash register group simultaneously produce >64 ones — protocol-invalid. Both should advance to the next free group and retry. Implement and test this conflict resolution in ebr_ops.rs write_infohash_register before Phase 9a is considered complete.
+
+### 9.5 Before Phase 9b (x0x + chain traversal)
+
+> ⚠ Open question: x0x sidecar availability: confirm pre-built x0x binaries exist for all target platforms via github.com/saorsa-labs/x0x/releases. x0x is now complementary (not load-bearing) — if binaries are unavailable for a platform, ship EBR-only discovery for that platform in v1 and add x0x in a subsequent update.
+
+> ⚠ Open question: Chain fork handling: confirm the union-of-all-branches approach is acceptable before implementing traverse_chain. The recommended approach — accept all valid certificates from all forks, follow whichever tip arrived first — means the local cache may contain certificates from both sides of a fork. This is correct behaviour, not a bug.
+
+> ⚠ **Open question (sharpened v1.1): DHT BEP 44 write API — expect the answer to be "no".** BEP 44 is a last-resort fallback, not a primary mechanism. Confirm whether qBittorrent exposes DHT mutable put via its Web API. A read of the v2 Web API surface does not turn up any DHT put endpoint — qBittorrent's Web API is oriented around torrents, transfers, preferences and sync, and does not expose raw DHT operations — but this has not been verified exhaustively against the pinned 5.2.2 release, so it stays an open question rather than a correction. **Resolve by checking the 5.2.2 API docs directly before Phase 9b.** If it is absent, as expected: delete `put_dht_tip` and `get_dht_tip` from §5.3, §8.8 and §2.6 rather than carrying them as perpetually-unimplemented commands, and drop the DHT row from the §8.1 discovery table. The EBR register and x0x gossip provide sufficient tip propagation without DHT; the only loss is the fresh-install-with-no-peers bootstrap case, which §8.10 already handles with an explicit empty state.
+
+> ⚠ Open question: v2 infohash support in EBR: the per-infohash register seed uses the raw infohash bytes as IKM. For v1 torrents this is 20 bytes; for v2/hybrid it is 32 bytes. Both produce valid HKDF inputs. Confirm that qBittorrent API exposes the v2 content hash separately from the v1 infohash for hybrid torrents, and ensure ebr_ops.rs handles both correctly with the right version flag.
+
+### 9.6 UX decisions (can be deferred to Phase 8)
+
+> ⚠ Open question: Auto-pin option: Should there be a setting to automatically pin all completed downloads to Autonomi without per-torrent confirmation? If so, what cost guardrails apply (maximum spend per auto-pin)?
+
+> ⚠ Open question: Sharing Autonomi addresses: Beyond copy-to-clipboard, should there be a shareable link format? The Autonomi ecosystem may define a canonical address URI scheme — confirm and implement if so.
+
+> ⚠ Open question: Existing qBittorrent users: If a user already has qBittorrent installed, AntTorrent's bundled qBittorrent creates a separate instance with its own download history. Should AntTorrent offer to import an existing qBittorrent profile on first launch? (v1.1: distinct from the *adoption* bug in §6, which is a correctness issue and must be fixed regardless of how this UX question is answered.)
+
+> ⚠ Open question: Augmented magnet links: AntTorrent should output augmented magnet links including an x.as parameter carrying the Autonomi content address (e.g. magnet:?xt=urn:btih:HASH&x.as=AUTONOMI_ADDRESS). This is a low-effort addition to the Autonomi detail tab. Confirm whether to include in v1 or defer.
+
+## 10. Glossary
+
+| Term | Definition |
+|---|---|
+| ant | The Autonomi daemon binary from ant-client. Manages node processes and exposes a REST API. Runs as a Tauri sidecar in AntTorrent. Source: github.com/WithAutonomi/ant-client |
+| ant-client | The Autonomi CLI tool and daemon source repository (github.com/WithAutonomi/ant-client). AntTorrent uses its released binary only. |
+| ant-core | The Rust SDK library providing file encryption (self-encryption), chunk storage, and EVM payment. Used directly in autonomi_ops.rs. Part of the ant-client repo. Docs: docs.autonomi.com/developers |
+| ant-node | The Autonomi P2P storage node binary (antnode). One or more instances run per user. Managed by the ant daemon, not directly by Tauri. |
+| ant-ui | The existing Autonomi desktop GUI app — Tauri 2 + Nuxt 3 + Vue 3 (github.com/WithAutonomi/ant-ui). AntTorrent ports its Tauri shell, Rust backend, and WalletConnect integration into the VueTorrent fork (v0.9: ant-ui is no longer itself forked — see Phase 2). |
+| AntTP | Rust/Actix HTTP gateway that serves Autonomi archives over standard HTTP with Range and HEAD support (github.com/traktion/AntTP). Not used in the POC; recorded in §8.11 as the route to streaming preview of pinned media. Its pointer/PNR/bookmark features are 1.0-era and must not be used on 2.0. |
+| Chainmark | The on-chain (EVM calldata) index pattern from etch/it, documented in `chainmark-format-v1.md`. A per-wallet, encrypted, append-only log written as Arbitrum transaction calldata. Recorded in §8.11 as a near-zero-risk option for personal pin history. |
+| Vuetify 3 | The Material Design component library VueTorrent is built on. All new AntTorrent UI components must use it — there is no Tailwind in this project. |
+| ANT token | The EVM token used to pay for Autonomi storage on Arbitrum One. Also earned as rewards by node operators. |
+| Append-chain index | The community discovery index: a linked list of signed pin certificates stored permanently on Autonomi, each referencing the previous via its prev pointer. Tip tracked via the community EBR tip register. |
+| Arbitrum One | The EVM-compatible L2 blockchain used for Autonomi storage payments and node reward disbursement in production. |
+| Arbitrum Sepolia | The testnet equivalent of Arbitrum One. Not used by AntTorrent — the Autonomi alpha network was retired, so all testing runs against Autonomi mainnet on Arbitrum One (see §9.2). |
+| AppKit (Reown) | The WalletConnect UI toolkit used by ant-ui for wallet connection. Provides the QR modal and wallet session management. |
+| Beacon blob | A 37–49 byte raw chunk uploaded to Autonomi, keyed by infohash + marker string. Enables fast binary existence checks (1 chunk probe). Does not carry a content address — use the per-infohash EBR register for that. |
+| BEP 44 | BitTorrent Enhancement Proposal 44: a DHT extension for storing arbitrary key-value data. Used by AntTorrent as a last-resort bootstrap mechanism for the chain tip when EBR and x0x are both unavailable on a fresh install. |
+| Chain tip | The Autonomi address of the most recently uploaded signed pin certificate in the community index chain. Tracked via the community EBR tip register. |
+| Combinadic / constant-weight encoding | The encoding used by EBR to store a value (e.g. an Autonomi address) as a selection of exactly k=64 marker addresses from a group of n=512. Ensures every write requires exactly 64 chunk uploads, hitting the Merkle batch threshold for one-transaction payment. Integrity is self-checking: readers expect exactly 64 ones. |
+| Community tip register | The EBR register shared across all AntTorrent clients, seeded from HARDCODED_APP_SECRET_32_BYTES. Tracks the current chain tip address. Open-write (any AntTorrent user can advance the tip). Migrates on exhaustion via app update. |
+| Content address | A unique, permanent identifier for data stored on Autonomi, derived from the content itself. Never changes. Used to retrieve files. |
+| Content verification | The mandatory process of verifying content retrieved from Autonomi against the known BitTorrent infohash before presenting it to the user. Primary defence against false content address attacks on the per-infohash EBR register. |
+| dir_upload_public | ant-core API call that uploads an entire directory tree to Autonomi, returning a single content address that resolves to the full structure. |
+| EBR (Existence-Bit Register) | A technique for emulating a persistent mutable pointer on Autonomi 2.0's fully immutable network. Uses content-addressed chunk presence/absence as individual bits, with constant-weight encoding and commit markers for atomicity. Described in sonar-ants CONCEPT.md (github.com/rid-dim/sonar-ants). |
+| HARDCODED_APP_SECRET_32_BYTES | A fixed 32-byte constant baked into all AntTorrent binaries, used as the IKM for the community tip EBR register seed derivation. Must be identical in all builds. Generated once at project inception. Not secret, but not human-guessable. |
+| Infohash | The canonical identifier for a torrent's content in the BitTorrent protocol. v1: SHA-1 of the info dictionary (20 bytes / 40 hex chars). v2: Merkle root of file data (32 bytes / 64 hex chars). Used as the anchor for beacon blobs and per-infohash EBR registers. |
+| Merkle payment | Gas-efficient ant-core payment mode for large uploads: one EVM transaction covers all storage chunks via a Merkle proof. Threshold: 64+ chunks. EBR group writes (exactly 64 markers + 1 commit) always hit this threshold. |
+| Open register | An EBR register whose seed is publicly derivable, allowing any party to write. Used for the community tip register and per-infohash registers. All valid committed groups are collected (not just the frontier). Spam-resistant via economic cost (each group write costs 65 chunks). |
+| Per-infohash EBR register | An open EBR register with seed derivable from the infohash. Any user who pins a torrent writes a group entry pointing to their signed certificate address. Enables direct address lookup without chain traversal. |
+| Pin certificate | A signed JSON metadata chunk created for every pin and uploaded as a separate standalone chunk AFTER the content upload completes — never bundled into the content directory. Contains infohash, name, size, autonomi_address, prev pointer, timestamp, signer_address, and EIP-191 signature. Forms the links of the append-chain index. There is exactly one certificate per pin. |
+| Pinia | The Vue 3 state management library. All shared application state lives in Pinia stores. |
+| qbittorrent (the sidecar) | The bundled qBittorrent binary, always named `qbittorrent-<target-triple>` in `src-tauri/binaries/` regardless of platform or upstream release filename. Runs as a background process and exposes the qBittorrent Web API at localhost:18080 by default (resolved dynamically — see §6 Phase 2). On Windows this is the GUI build run windowless via `General\StartMinimized=true`; there is no upstream `qbittorrent-nox` for Windows, and earlier revisions of this document used that name incorrectly throughout (see §2.4). |
+| Rewards address | The Ethereum wallet address specified when starting an Autonomi node. The network pays ANT token rewards to this address. |
+| Sidecar | Tauri's mechanism for bundling and auto-managing external binaries inside the app installer. AntTorrent uses three: qbittorrent, ant daemon, x0xd. Base names are platform-neutral because `externalBin` resolves `binaries/<name>-<target-triple>` from a single entry across all platforms. |
+| Signed certificate | A pin certificate whose signature field contains a valid EIP-191 personal_sign signature from the signer's wallet. Enables attribution, reputation tracking, and detection of false entries in the community index. |
+| Signer reputation | Per-wallet-address tracking of valid vs invalid pin certificates in useDiscoveryStore. Certificates from addresses with repeated invalid entries are shown with a warning badge and eventually filtered by default. |
+| Split payment flow | ant-ui's payment architecture: the Rust backend encrypts and collects quotes; the frontend passes payment to the user's wallet via WalletConnect for signing. Private keys never enter the app. |
+| Tauri | Rust-based framework for building native desktop apps with a web frontend. Produces small, fast, cross-platform installers. |
+| VueTorrent | A full-featured qBittorrent WebUI built in Vue 3 + TypeScript (github.com/VueTorrent/VueTorrent). AntTorrent integrates this as the base torrent client interface inside the Tauri shell. |
+| WalletConnect | Open protocol for connecting mobile/hardware wallets to desktop apps via QR code. |
+| x0x | A post-quantum encrypted gossip pub/sub network for peer-to-peer messaging, built on QUIC with NAT traversal (github.com/saorsa-labs/x0x, MIT/Apache-2.0). Used by AntTorrent as a real-time complement to EBR for pin announcements — optional, not load-bearing. |
+| x0xd | The x0x daemon process (from github.com/saorsa-labs/x0x). Runs as an optional Tauri sidecar in AntTorrent. Binds to a dynamically assigned port written to an api.port file in the platform data directory on first start. Exposes a local REST/SSE API used by x0x_ops.rs. |

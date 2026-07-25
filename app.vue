@@ -14,6 +14,7 @@ import { useUpdaterStore } from '~/stores/updater'
 import { useNodesStore } from '~/stores/nodes'
 import { useFilesStore } from '~/stores/files'
 import { useConnectionStore } from '~/stores/connection'
+import { useSidecarsStore } from '~/stores/sidecars'
 
 const { init: initLocale, dir: localeDir } = useLocale()
 
@@ -34,6 +35,7 @@ const updaterStore = useUpdaterStore()
 const nodesStore = useNodesStore()
 const filesStore = useFilesStore()
 const connectionStore = useConnectionStore()
+const sidecarsStore = useSidecarsStore()
 
 onMounted(async () => {
   // Config first — useLocale.init() reads the persisted choice from
@@ -43,6 +45,7 @@ onMounted(async () => {
 
   await settingsStore.loadDevnetManifest()
   nodesStore.init()
+  sidecarsStore.init()
   // Re-probe the saved storage_dir if any — surfaces a banner if it's no
   // longer writable (USB unplugged, OneDrive offline, perms changed). Don't
   // await: the probe is a single fs round-trip and we don't want it to
