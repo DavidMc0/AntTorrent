@@ -110,6 +110,47 @@ pub fn kill_pid(pid: u32) {
     }
 }
 
+/// Is `pid` alive *and* running an image whose name starts with
+/// `image_prefix` (case-insensitive)?
+///
+/// The image check matters: PIDs are recycled, so liveness alone would let an
+/// unrelated process inherit a stale PID file and be adopted — then killed on
+/// quit. The prefix rather than an exact name is deliberate: the bundled
+/// binary is `qbittorrent.exe` when installed but
+/// `qbittorrent-<triple>.exe` in dev, and both must match.
+///
+/// Unix has no cheap identity check here, so it verifies liveness only; the
+/// caller's auth probe is the backstop on that platform.
+pub fn is_pid_running(pid: u32, image_prefix: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("tasklist");
+        // /NH drops the header row, leaving only the matching task line (or
+        // an "INFO: No tasks..." line, whose first token matches nothing).
+        cmd.args(["/NH", "/FI", &format!("PID eq {pid}")]);
+        cmd.stdin(std::process::Stdio::null());
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        let Ok(out) = cmd.output() else {
+            return false;
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| line.split_whitespace().next())
+            .any(|image| {
+                image
+                    .to_ascii_lowercase()
+                    .starts_with(&image_prefix.to_ascii_lowercase())
+            })
+    }
+    #[cfg(unix)]
+    {
+        let _ = image_prefix;
+        // Signal 0 performs error checking without delivering a signal.
+        unsafe { libc::kill(pid as i32, 0) == 0 }
+    }
+}
+
 pub fn read_pidfile(path: &Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok()
 }

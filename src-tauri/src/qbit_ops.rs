@@ -14,15 +14,43 @@ pub struct QbitState {
     pid: Mutex<Option<u32>>,
 }
 
-/// qBittorrent's WebUI has no guarantee 8080 is free — try a small bounded
-/// range before giving up. Widening this range is a follow-up if it ever
-/// triggers in practice.
-const CANDIDATE_PORTS: [u16; 4] = [8080, 8081, 8082, 8083];
+/// qBittorrent's WebUI has no guarantee its first candidate is free — try a
+/// small bounded range before giving up. Widening this range is a follow-up
+/// if it ever triggers in practice.
+///
+/// 18xxx rather than 8080-8083: the lower range is heavily contended on
+/// developer machines, and more importantly a user's *own* qBittorrent
+/// install listens on 8080 by default. Moving away from it makes the
+/// collision rare; `authenticate_as_ours` is what makes it safe.
+const CANDIDATE_PORTS: [u16; 4] = [18080, 18081, 18082, 18083];
 
-fn resolve_free_port() -> Option<u16> {
-    CANDIDATE_PORTS
-        .into_iter()
-        .find(|&port| TcpListener::bind(("127.0.0.1", port)).is_ok())
+/// Prefix of the sidecar's process image name, used to confirm a PID from a
+/// previous session still belongs to a qBittorrent we started. Matches both
+/// `qbittorrent.exe` (installed) and `qbittorrent-<triple>.exe` (dev).
+const QBIT_IMAGE_PREFIX: &str = "qbittorrent";
+
+/// Find a candidate port that is genuinely unused.
+///
+/// A successful `TcpListener::bind` is **not** sufficient evidence on
+/// Windows. Rust does not set `SO_EXCLUSIVEADDRUSE`, so binding
+/// `127.0.0.1:<port>` succeeds even while another process is bound to
+/// `0.0.0.0:<port>` and actively serving it. Trusting the bind alone meant
+/// handing qBittorrent a port it could not bind, and then mistaking the
+/// *other* process's replies for our own sidecar coming up.
+///
+/// So each candidate must pass both: the bind succeeds, and nothing answers
+/// an HTTP probe there.
+async fn resolve_free_port(client: &reqwest::Client) -> Option<u16> {
+    for port in CANDIDATE_PORTS {
+        if TcpListener::bind(("127.0.0.1", port)).is_err() {
+            continue;
+        }
+        if probe(client, port).await {
+            continue;
+        }
+        return Some(port);
+    }
+    None
 }
 
 /// Isolated from any system qBittorrent install, consistent with the
@@ -78,10 +106,68 @@ fn generate_webui_credentials() -> (String, String) {
     (password, field)
 }
 
-/// Write (or update) the qBittorrent WebUI config. If the ini already
-/// exists, only the `WebUI\Port=` line is rewritten in place — everything
-/// else (including any in-app WebUI settings the user changed) is left
-/// untouched, and `Ok(None)` is returned. Otherwise a fresh config is
+/// Settings that are **sidecar policy, not user preference** — re-applied on
+/// every launch, including to profiles that already exist. Everything else in
+/// the ini is left exactly as the user (or qBittorrent itself) left it.
+///
+/// - `CheckForUpdates` — qBittorrent defaults this **on**, and the resulting
+///   modal both raises the main window (defeating the hidden-window settings
+///   below) and invites the user to upgrade a binary whose version we pin
+///   deliberately, because the Web API has breaking changes between releases.
+/// - `StartUpWindowState` — the qBittorrent 5.x key that actually governs the
+///   window. Our `General\StartMinimized` is migrated into it (see
+///   `[Meta] MigrationVersion`), but only ever to `Minimized`, which still
+///   shows a taskbar button and can be restored by any dialog. `Hidden` is
+///   what keeps it off screen.
+/// - `SystemTrayEnabled` — `Hidden` depends on it; without a tray icon
+///   qBittorrent has no way to restore the window and does not honour it.
+const POLICY_KEYS: &[(&str, &str, &str)] = &[
+    ("Preferences", "General\\CheckForUpdates", "false"),
+    ("Preferences", "General\\SystemTrayEnabled", "true"),
+    ("GUI", "StartUpWindowState", "Hidden"),
+];
+
+/// Upsert `key=value` within `[section]`, appending the section if it is
+/// absent. Keeps the rest of the file byte-identical — qBittorrent rewrites
+/// this ini itself on shutdown, so anything we do not explicitly set must
+/// survive untouched.
+fn set_ini_key(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
+    let header = format!("[{section}]");
+    let prefix = format!("{key}=");
+    let entry = format!("{key}={value}");
+
+    let Some(start) = lines.iter().position(|l| l.trim() == header) else {
+        lines.push(String::new());
+        lines.push(header);
+        lines.push(entry);
+        return;
+    };
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| l.trim_start().starts_with('['))
+        .map(|i| start + 1 + i)
+        .unwrap_or(lines.len());
+
+    if let Some(idx) = lines[start + 1..end]
+        .iter()
+        .position(|l| l.starts_with(&prefix))
+    {
+        lines[start + 1 + idx] = entry;
+        return;
+    }
+    // Insert before any blank lines padding the end of the section, so the
+    // key stays visually inside it.
+    let mut at = end;
+    while at > start + 1 && lines[at - 1].trim().is_empty() {
+        at -= 1;
+    }
+    lines.insert(at, entry);
+}
+
+/// Write (or update) the qBittorrent WebUI config. If the ini already exists,
+/// the `WebUI\Port` line and every entry in `POLICY_KEYS` are re-applied in
+/// place — everything else (including any in-app settings the user changed)
+/// is left untouched, and `Ok(None)` is returned. Otherwise a fresh config is
 /// written with freshly generated credentials (see
 /// `generate_webui_credentials`) and `Ok(Some(plaintext_password))` is
 /// returned so the caller can persist it.
@@ -89,26 +175,13 @@ fn write_qbit_config(port: u16) -> std::io::Result<Option<String>> {
     let path = qbit_config_file();
     if path.exists() {
         let content = std::fs::read_to_string(&path)?;
-        let mut found = false;
-        let mut lines: Vec<String> = content
-            .lines()
-            .map(|line| {
-                if line.starts_with("WebUI\\Port=") {
-                    found = true;
-                    format!("WebUI\\Port={port}")
-                } else {
-                    line.to_string()
-                }
-            })
-            .collect();
-        if !found {
-            if let Some(idx) = lines.iter().position(|l| l == "[Preferences]") {
-                lines.insert(idx + 1, format!("WebUI\\Port={port}"));
-            } else {
-                lines.push("[Preferences]".to_string());
-                lines.push(format!("WebUI\\Port={port}"));
-            }
+        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+
+        set_ini_key(&mut lines, "Preferences", "WebUI\\Port", &port.to_string());
+        for (section, key, value) in POLICY_KEYS {
+            set_ini_key(&mut lines, section, key, value);
         }
+
         std::fs::write(&path, lines.join("\n") + "\n")?;
         Ok(None)
     } else {
@@ -116,6 +189,9 @@ fn write_qbit_config(port: u16) -> std::io::Result<Option<String>> {
             std::fs::create_dir_all(parent)?;
         }
         let (password, password_field) = generate_webui_credentials();
+        // `General\StartMinimized` is the pre-5.x key, retained because it is
+        // what qBittorrent migrates from on a first run; `POLICY_KEYS` adds
+        // the 5.x `StartUpWindowState` that supersedes it.
         let content = format!(
             "[LegalNotice]\n\
              Accepted=true\n\
@@ -128,7 +204,11 @@ fn write_qbit_config(port: u16) -> std::io::Result<Option<String>> {
              WebUI\\Password_PBKDF2=\"{password_field}\"\n\
              General\\StartMinimized=true\n"
         );
-        std::fs::write(&path, content)?;
+        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
+        for (section, key, value) in POLICY_KEYS {
+            set_ini_key(&mut lines, section, key, value);
+        }
+        std::fs::write(&path, lines.join("\n") + "\n")?;
         Ok(Some(password))
     }
 }
@@ -141,12 +221,58 @@ async fn probe(client: &reqwest::Client, port: u16) -> bool {
         .is_ok()
 }
 
+/// Prove that whatever is answering on `port` is a qBittorrent *we* own, by
+/// logging in with the credentials we generated for our own profile.
+///
+/// This is the defence against adopting the user's own qBittorrent: that
+/// instance answers `GET /api/v2/app/version` exactly like ours does, so
+/// reachability alone is not evidence of ownership — and a wrongly adopted
+/// instance gets killed on app quit, destroying an unrelated session.
+///
+/// Returns `false` when no password is stored: with nothing to authenticate
+/// with we cannot establish ownership, and refusing to adopt is the safe
+/// answer. The PID-file check in `ensure_qbittorrent_running` covers the
+/// legitimate case that would otherwise fall through here.
+///
+/// Success is detected by the issued session cookie rather than the response
+/// body, because the body contract is version-dependent and the cookie is
+/// not. Verified against the bundled 5.2.2: success is **HTTP 204 with an
+/// empty body** and a `QBT_SID_<port>` cookie; failure is **HTTP 401** with
+/// the body `Unauthorized`. Older 4.x builds instead answer 200 with a body
+/// of `Ok.` or `Fails.` — but only ever set the session cookie on success,
+/// so keying off the cookie covers both without version-sniffing.
+async fn authenticate_as_ours(client: &reqwest::Client, port: u16, password: Option<&str>) -> bool {
+    let Some(password) = password else {
+        return false;
+    };
+    let Ok(resp) = client
+        .post(format!("http://127.0.0.1:{port}/api/v2/auth/login"))
+        .form(&[("username", WEBUI_USERNAME), ("password", password)])
+        .send()
+        .await
+    else {
+        return false;
+    };
+    if !resp.status().is_success() {
+        return false;
+    }
+    // Cookie name is `SID` on 4.x and `QBT_SID_<port>` on 5.x — match the
+    // common substring rather than either exact name.
+    resp.headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|c| c.contains("SID"))
+}
+
 /// Start qBittorrent if it's not already running, and return its WebUI URL.
 ///
-/// Flow: probe the last-known port (adopt via PID file if responsive) →
-/// resolve a free port and write config → spawn detached → poll for
-/// readiness. See CLAUDE.md for the empirically-confirmed config
-/// requirements (profile path, WebUI credentials) this depends on.
+/// Flow: adopt a previous session's instance only if we can *prove* it is
+/// ours (live PID with a matching image name, or a successful login with our
+/// stored credentials) → otherwise resolve a free port and write config →
+/// spawn detached → poll for readiness. See CLAUDE.md for the
+/// empirically-confirmed config requirements (profile path, WebUI
+/// credentials) this depends on.
 #[tauri::command]
 pub async fn ensure_qbittorrent_running(
     state: tauri::State<'_, QbitState>,
@@ -158,20 +284,53 @@ pub async fn ensure_qbittorrent_running(
 
     let mut app_config = AppConfig::load().map_err(|e| e.to_string())?;
     let pidfile = qbit_pidfile();
+    let last_port = app_config.qbit_webui_port;
+    let live_pid = sidecar::read_pidfile(&pidfile)
+        .filter(|&pid| sidecar::is_pid_running(pid, QBIT_IMAGE_PREFIX));
 
-    if probe(&client, app_config.qbit_webui_port).await {
-        if let Some(pid) = sidecar::read_pidfile(&pidfile) {
-            *state.pid.lock().unwrap() = Some(pid);
+    // Adopt a previous session's instance only if the process *answering on
+    // this port* is provably ours.
+    //
+    // A live PID from the PID file is not sufficient on its own: it proves one
+    // of our processes exists, not that it is the thing listening. Those come
+    // apart in practice — a qBittorrent that loses the WebUI port race stays
+    // alive with no WebUI at all while a foreign instance answers on the port
+    // we expected. Authentication is the only check that identifies the
+    // *listener*, so where a password exists it is the sole authority; the PID
+    // is used to fall back before any password has been generated, and to
+    // supply a killable PID once ownership is established.
+    if probe(&client, last_port).await {
+        let owned = if app_config.qbit_webui_password.is_some() {
+            authenticate_as_ours(&client, last_port, app_config.qbit_webui_password.as_deref())
+                .await
+        } else {
+            live_pid.is_some()
+        };
+        if owned {
+            *state.pid.lock().unwrap() = live_pid;
+            return Ok(format!("http://127.0.0.1:{last_port}"));
         }
-        return Ok(format!("http://127.0.0.1:{}", app_config.qbit_webui_port));
     }
 
-    // Not responsive — any PID file present is stale (crashed previous
-    // session or first run).
+    // Not ours. Anything still running under our PID file is a stray from a
+    // previous session that failed to take the port — kill it rather than
+    // leaking a process per launch. A foreign instance has no PID file entry
+    // and is therefore never touched here.
+    if let Some(pid) = live_pid {
+        sidecar::kill_pid(pid);
+    }
+
+    // Nothing of ours is running — any PID file present is stale (crashed
+    // previous session, or first run).
     let _ = std::fs::remove_file(&pidfile);
 
-    let port = resolve_free_port()
-        .ok_or_else(|| "No free WebUI port found in 8080-8083".to_string())?;
+    let port = resolve_free_port(&client).await.ok_or_else(|| {
+        format!(
+            "No free WebUI port found in {}-{}",
+            CANDIDATE_PORTS[0],
+            CANDIDATE_PORTS[CANDIDATE_PORTS.len() - 1]
+        )
+    })?;
     let generated_password =
         write_qbit_config(port).map_err(|e| format!("Failed to write qBittorrent config: {e}"))?;
 
@@ -192,9 +351,14 @@ pub async fn ensure_qbittorrent_running(
         .map_err(|e| format!("Failed to write qbittorrent PID file: {e}"))?;
     *state.pid.lock().unwrap() = Some(pid);
 
+    // Readiness must prove ownership too, for the same reason adoption does:
+    // if anything else is answering on this port, `probe` alone would report
+    // our sidecar as ready and we would then drive the wrong instance.
     for _ in 0..20 {
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-        if probe(&client, port).await {
+        if probe(&client, port).await
+            && authenticate_as_ours(&client, port, app_config.qbit_webui_password.as_deref()).await
+        {
             return Ok(format!("http://127.0.0.1:{port}"));
         }
     }

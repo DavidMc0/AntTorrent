@@ -5,8 +5,13 @@
 # rather than trusting an unofficial repackage. Confirmed empirically: the
 # installer is NSIS-based and honors `/S /D=<dir>`.
 #
+# The version is PINNED, never resolved from GitHub's `latest`: the
+# qBittorrent Web API has had breaking changes between major versions, and a
+# mismatch against the API version VueTorrent targets fails silently at
+# runtime rather than at build time.
+#
 # Usage:
-#   .\scripts\download-sidecar-qbittorrent.ps1                     # latest release
+#   .\scripts\download-sidecar-qbittorrent.ps1                     # pinned release
 #   $env:QBIT_TAG = "release-5.2.2"; .\scripts\download-sidecar-qbittorrent.ps1
 $ErrorActionPreference = "Stop"
 
@@ -23,17 +28,15 @@ if ($CrossTarget -notlike "*windows*") {
     exit 1
 }
 
-# Resolve tag (latest by default)
+# Pinned release. QBIT_TAG overrides it for deliberate version bumps; bumping
+# the pin here is the supported way to move, so the bundled binary's version
+# is always recorded in git rather than being whatever GitHub served that day.
+$QbitPinnedTag = "release-5.2.2"
 $QbitTag = $env:QBIT_TAG
 if (-not $QbitTag) {
-    Write-Host "Resolving latest qBittorrent release..."
-    $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/qbittorrent/qBittorrent/releases/latest"
-    $QbitTag = $latest.tag_name
-    if (-not $QbitTag) {
-        Write-Error "Could not resolve latest qBittorrent release"
-        exit 1
-    }
+    $QbitTag = $QbitPinnedTag
 }
+Write-Host "Using qBittorrent $QbitTag"
 $QbitVersion = $QbitTag -replace "^release-", ""
 $Asset = "qbittorrent_${QbitVersion}_x64_setup.exe"
 

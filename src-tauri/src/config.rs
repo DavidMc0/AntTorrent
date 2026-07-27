@@ -35,10 +35,17 @@ pub struct AppConfig {
     /// English if it doesn't match a shipped locale.
     #[serde(default)]
     pub i18n_locale: Option<String>,
-    /// Last-resolved qBittorrent WebUI port (8080, falling back through
-    /// 8081-8083 if taken — see `qbit_ops::resolve_free_port`). Persisted so
+    /// Last-resolved qBittorrent WebUI port (18080, falling back through
+    /// 18081-18083 if taken — see `qbit_ops::resolve_free_port`). Persisted so
     /// `ensure_qbittorrent_running` can probe the right port on the next
-    /// launch instead of always assuming 8080.
+    /// launch instead of always assuming 18080.
+    ///
+    /// Installs created before the 18xxx move hold 8080 here. No migration is
+    /// needed: qBittorrent is killed on quit, so on the next launch nothing
+    /// answers on the stale port, ownership cannot be proven, and
+    /// `resolve_free_port` re-resolves into the current candidate range and
+    /// overwrites this field. The ini is rewritten in place, so the profile
+    /// and its credentials survive.
     #[serde(default = "default_qbit_webui_port")]
     pub qbit_webui_port: u16,
     /// Plaintext qBittorrent WebUI password, generated once (UUID4) on first
@@ -101,7 +108,7 @@ fn default_upload_concurrency() -> u32 {
 }
 
 fn default_qbit_webui_port() -> u16 {
-    8080
+    18080
 }
 
 fn default_daemon_url() -> String {
