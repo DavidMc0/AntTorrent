@@ -66,8 +66,16 @@ try {
 
     $BinDir = Join-Path $GuiDir "src-tauri\binaries"
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-    Copy-Item $ExtractedExe (Join-Path $BinDir "qbittorrent-${CrossTarget}.exe") -Force
+    $Installed = Join-Path $BinDir "qbittorrent-${CrossTarget}.exe"
+    Copy-Item $ExtractedExe $Installed -Force
     Write-Host "Sidecar binary installed: src-tauri\binaries\qbittorrent-${CrossTarget}.exe"
+
+    # Stamp the install time onto the binary — see the identical note in
+    # download-sidecar.ps1. Installer extraction preserves the ORIGINAL
+    # timestamps, and cargo's mtime-based `rerun-if-changed` fingerprint will
+    # then skip re-staging the sidecar, silently leaving the previous version
+    # in target/<profile>/. Do not remove.
+    (Get-Item $Installed).LastWriteTime = Get-Date
 }
 finally {
     Remove-Item -Recurse -Force $TmpDir -ErrorAction SilentlyContinue

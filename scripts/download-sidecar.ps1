@@ -6,9 +6,13 @@
 #
 # The version is PINNED, and must stay in lockstep with the `ant-core` tag in
 # src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
-# the same Autonomi surface. Note the two tag series differ: releases (this
-# binary) are tagged `ant-cli-vX.Y.Z`, the crate is tagged `ant-core-vX.Y.Z`.
-# They are cut together, so the X.Y.Z matches; bump both or neither.
+# the same Autonomi surface.
+#
+# IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
+# binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
+# They are cut on the same dates but numbered independently, and they diverged
+# after 0.2.9 — `ant-cli-v0.3.1` and `ant-core-v0.5.0` are the same release
+# day (2026-07-23). Pair them by DATE, never by assuming the numbers match.
 #
 # Usage:
 #   .\scripts\download-sidecar.ps1                   # pinned release
@@ -32,7 +36,7 @@ $AntTarget = $CrossTarget -replace "unknown-linux-gnu", "unknown-linux-musl"
 # recorded in git rather than being whatever GitHub served that day. Resolving
 # `latest` is what let the binary (0.2.9) drift away from the `ant-core` crate
 # (0.2.8) in the first place.
-$AntPinnedTag = "ant-cli-v0.2.9"
+$AntPinnedTag = "ant-cli-v0.3.1"
 $AntTag = $env:ANT_TAG
 if (-not $AntTag) {
     $AntTag = $AntPinnedTag
@@ -63,14 +67,23 @@ try {
     New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
     if ($AntTarget -like "*windows*") {
-        Copy-Item (Join-Path $ExtractedDir "ant.exe") `
-                  (Join-Path $BinDir "ant-${CrossTarget}.exe") -Force
+        $Installed = Join-Path $BinDir "ant-${CrossTarget}.exe"
+        Copy-Item (Join-Path $ExtractedDir "ant.exe") $Installed -Force
         Write-Host "Sidecar binary installed: src-tauri\binaries\ant-${CrossTarget}.exe"
     } else {
-        Copy-Item (Join-Path $ExtractedDir "ant") `
-                  (Join-Path $BinDir "ant-${CrossTarget}") -Force
+        $Installed = Join-Path $BinDir "ant-${CrossTarget}"
+        Copy-Item (Join-Path $ExtractedDir "ant") $Installed -Force
         Write-Host "Sidecar binary installed: src-tauri\binaries\ant-${CrossTarget}"
     }
+
+    # Stamp the install time onto the binary. Archive extraction preserves the
+    # ORIGINAL timestamps, so a freshly downloaded sidecar can carry an mtime
+    # older than the last build. Cargo's `rerun-if-changed` fingerprint for
+    # this file is mtime-based, so it would then conclude nothing changed and
+    # skip re-staging it into target/<profile>/ — leaving the app silently
+    # running the PREVIOUS daemon version while `binaries/` shows the new one.
+    # Observed on the 0.2.9 -> 0.3.1 bump. Do not remove.
+    (Get-Item $Installed).LastWriteTime = Get-Date
 
     # Bundle the bootstrap_peers.toml that ships with this daemon version so the
     # embedded ant-core client can connect on a fresh install.

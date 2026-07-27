@@ -7,9 +7,13 @@
 #
 # The version is PINNED, and must stay in lockstep with the `ant-core` tag in
 # src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
-# the same Autonomi surface. Note the two tag series differ: releases (this
-# binary) are tagged `ant-cli-vX.Y.Z`, the crate is tagged `ant-core-vX.Y.Z`.
-# They are cut together, so the X.Y.Z matches; bump both or neither.
+# the same Autonomi surface.
+#
+# IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
+# binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
+# They are cut on the same dates but numbered independently, and they diverged
+# after 0.2.9 — `ant-cli-v0.3.1` and `ant-core-v0.5.0` are the same release
+# day (2026-07-23). Pair them by DATE, never by assuming the numbers match.
 #
 # Usage:
 #   scripts/download-sidecar.sh                  # pinned release
@@ -39,17 +43,13 @@ fi
 # ant-client publishes musl builds for Linux; map gnu -> musl for the asset name.
 ANT_TARGET="${CROSS_TARGET/unknown-linux-gnu/unknown-linux-musl}"
 
-# Resolve tag (latest by default)
-if [ -z "${ANT_TAG:-}" ]; then
-    echo "Resolving latest ant-client release..."
-    ANT_TAG=$(curl -fsSL https://api.github.com/repos/WithAutonomi/ant-client/releases/latest \
-        | grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' \
-        | head -n1 | sed 's/.*"\([^"]*\)"$/\1/')
-    if [ -z "$ANT_TAG" ]; then
-        echo "error: could not resolve latest ant-client release" >&2
-        exit 1
-    fi
-fi
+# Pinned release. ANT_TAG overrides it for deliberate version bumps; changing
+# the pin here is the supported way to move, so the bundled binary's version is
+# recorded in git rather than being whatever GitHub served that day. Resolving
+# `latest` is what let the binary drift away from the `ant-core` crate.
+ANT_PINNED_TAG="ant-cli-v0.3.1"
+ANT_TAG="${ANT_TAG:-$ANT_PINNED_TAG}"
+echo "Using ant-client $ANT_TAG"
 ANT_VERSION="${ANT_TAG#ant-cli-v}"
 
 # Asset extension differs by OS
@@ -77,15 +77,26 @@ EXTRACTED_DIR="$TMPDIR/ant-${ANT_VERSION}-${ANT_TARGET}"
 mkdir -p "$GUI_DIR/src-tauri/binaries"
 case "$ANT_TARGET" in
     *windows*)
-        cp "$EXTRACTED_DIR/ant.exe" "$GUI_DIR/src-tauri/binaries/ant-${CROSS_TARGET}.exe"
+        INSTALLED="$GUI_DIR/src-tauri/binaries/ant-${CROSS_TARGET}.exe"
+        cp "$EXTRACTED_DIR/ant.exe" "$INSTALLED"
         echo "Sidecar binary installed: src-tauri/binaries/ant-${CROSS_TARGET}.exe"
         ;;
     *)
-        cp "$EXTRACTED_DIR/ant" "$GUI_DIR/src-tauri/binaries/ant-${CROSS_TARGET}"
-        chmod +x "$GUI_DIR/src-tauri/binaries/ant-${CROSS_TARGET}"
+        INSTALLED="$GUI_DIR/src-tauri/binaries/ant-${CROSS_TARGET}"
+        cp "$EXTRACTED_DIR/ant" "$INSTALLED"
+        chmod +x "$INSTALLED"
         echo "Sidecar binary installed: src-tauri/binaries/ant-${CROSS_TARGET}"
         ;;
 esac
+
+# Stamp the install time onto the binary. Archive extraction preserves the
+# ORIGINAL timestamps, so a freshly downloaded sidecar can carry an mtime older
+# than the last build. Cargo's `rerun-if-changed` fingerprint for this file is
+# mtime-based, so it would then conclude nothing changed and skip re-staging it
+# into target/<profile>/ — leaving the app silently running the PREVIOUS daemon
+# version while `binaries/` shows the new one. Observed on the 0.2.9 -> 0.3.1
+# bump. Do not remove.
+touch "$INSTALLED"
 
 # Bundle the bootstrap_peers.toml that ships with this daemon version so the
 # embedded ant-core client can connect on a fresh install.

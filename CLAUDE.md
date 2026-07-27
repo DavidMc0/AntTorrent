@@ -67,7 +67,7 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 | Bundled name | Binary | Required? | Wired? |
 |---|---|---|---|
 | `qbittorrent` | qBittorrent 5.2.2 | Core | Yes (Phase 2b) |
-| `ant` | ant daemon 0.2.9 | Core | Yes (pre-existing) |
+| `ant` | ant daemon 0.3.1 | Core | Yes (pre-existing) |
 | `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
 | — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
 
@@ -78,6 +78,28 @@ Linux. Earlier spec revisions used that name wrongly throughout; v1.1 removed it
 
 On quit: qBittorrent is killed, `ant` is deliberately left running (nodes keep
 earning). Do not "fix" that asymmetry.
+
+**Sidecar versions are pinned, and the two ant tag series do not match.** The
+daemon binary comes from `ant-cli-vX.Y.Z` releases; the `ant-core` crate is
+tagged `ant-core-vX.Y.Z`. They are cut on the same dates but numbered
+independently and diverged after 0.2.9 — the current pair is **`ant-cli-v0.3.1`
+(binary) with `ant-core-v0.5.0` (crate)**, both 2026-07-23. Pair them by release
+date, never by assuming the numbers match. Bump the script pin and the
+`Cargo.toml` tag together, or neither.
+
+**Verify a sidecar's version from the running process, never from
+`binaries/`.** Archive extraction preserves the original timestamps, so a
+freshly downloaded binary can carry an mtime older than the last build; cargo's
+mtime-based `rerun-if-changed` then skips re-staging it into
+`target/<profile>/`, and the app keeps running the previous version while
+`binaries/` shows the new one. This happened on the 0.2.9 → 0.3.1 bump and every
+signal looked correct. All three download scripts now stamp install time onto
+the binary after copying — do not remove that.
+
+**`evmlib` must track whatever `ant-core` resolves transitively** (0.9.x for
+ant-core 0.5.0). A skew does not fail to resolve — cargo builds both copies and
+the types stop unifying, giving `expected Wallet, found Wallet`. Re-check on
+every ant-core bump.
 
 ## Windows dev environment — hard-won, do not re-derive
 

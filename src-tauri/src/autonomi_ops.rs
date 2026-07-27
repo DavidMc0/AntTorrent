@@ -250,7 +250,10 @@ fn map_upload_event(transfer_id: &str, ev: UploadEvent) -> Option<UploadProgress
             total: Some(total),
             percent: Some(50.0 + percent_of(stored, total) * 0.5),
         },
-        UploadEvent::WaveComplete { .. } => return None,
+        // `UploadEvent::WaveComplete` existed up to ant-core 0.2.9 and was
+        // removed in 0.5.0. It was already ignored here, so there is no
+        // behaviour to reinstate — per-wave completion is still observable
+        // through the `ChunkStored` running total.
     })
 }
 
