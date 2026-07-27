@@ -3,8 +3,15 @@
 # `download ant daemon sidecar` step in .github/workflows/release.yml so
 # that building from source works without cloning ant-client too.
 #
+#
+# The version is PINNED, and must stay in lockstep with the `ant-core` tag in
+# src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
+# the same Autonomi surface. Note the two tag series differ: releases (this
+# binary) are tagged `ant-cli-vX.Y.Z`, the crate is tagged `ant-core-vX.Y.Z`.
+# They are cut together, so the X.Y.Z matches; bump both or neither.
+#
 # Usage:
-#   .\scripts\download-sidecar.ps1                   # latest ant-client release
+#   .\scripts\download-sidecar.ps1                   # pinned release
 #   $env:ANT_TAG = "ant-cli-v0.1.2"; .\scripts\download-sidecar.ps1
 $ErrorActionPreference = "Stop"
 
@@ -20,17 +27,17 @@ if (-not $CrossTarget) {
 # ant-client publishes musl builds for Linux; map gnu -> musl for the asset name.
 $AntTarget = $CrossTarget -replace "unknown-linux-gnu", "unknown-linux-musl"
 
-# Resolve tag (latest by default)
+# Pinned release. ANT_TAG overrides it for deliberate version bumps; changing
+# the pin here is the supported way to move, so the bundled binary's version is
+# recorded in git rather than being whatever GitHub served that day. Resolving
+# `latest` is what let the binary (0.2.9) drift away from the `ant-core` crate
+# (0.2.8) in the first place.
+$AntPinnedTag = "ant-cli-v0.2.9"
 $AntTag = $env:ANT_TAG
 if (-not $AntTag) {
-    Write-Host "Resolving latest ant-client release..."
-    $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/WithAutonomi/ant-client/releases/latest"
-    $AntTag = $latest.tag_name
-    if (-not $AntTag) {
-        Write-Error "Could not resolve latest ant-client release"
-        exit 1
-    }
+    $AntTag = $AntPinnedTag
 }
+Write-Host "Using ant-client $AntTag"
 $AntVersion = $AntTag -replace "^ant-cli-v", ""
 
 # Asset extension differs by OS

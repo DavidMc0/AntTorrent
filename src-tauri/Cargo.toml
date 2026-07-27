@@ -27,7 +27,21 @@ toml = "0.8"
 tauri-plugin-updater = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-ant-core = { git = "https://github.com/WithAutonomi/ant-client", tag = "ant-core-v0.2.8" }
+# Keep this tag in lockstep with `$AntPinnedTag` in scripts/download-sidecar.*
+# — the SDK crate and the daemon binary are two halves of the same Autonomi
+# surface. The tag series differ (`ant-core-vX.Y.Z` here, `ant-cli-vX.Y.Z` for
+# the release that ships the binary) but the versions are cut together.
+ant-core = { git = "https://github.com/WithAutonomi/ant-client", tag = "ant-core-v0.2.9" }
+# Pinned exactly, and NOT used directly by this crate — this entry exists
+# solely to hold a transitive dependency still. ant-core 0.2.9 declares
+# `ant-protocol = "2.2.2"`, which cargo reads as `^2.2.2` and happily resolves
+# to 2.3.0; but 2.3.0 added fields to the public `PaymentProof` struct in a
+# *minor* release, so ant-core 0.2.9 then fails to compile against it
+# (missing `commitment` / `commitment_sidecars`). A `Cargo.lock` pin alone does
+# not survive `cargo update`, and the failure would resurface in Phase 6 — the
+# phase that exercises the payment path these structs belong to. Remove this
+# line only when moving to an ant-core that supports ant-protocol 2.3+.
+ant-protocol = "=2.2.2"
 evmlib = "0.8"
 hex = "0.4"
 sha2 = "0.10"

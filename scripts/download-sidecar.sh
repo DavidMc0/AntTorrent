@@ -4,8 +4,15 @@
 # `download ant daemon sidecar` step in .github/workflows/release.yml so
 # that building from source works without cloning ant-client too.
 #
+#
+# The version is PINNED, and must stay in lockstep with the `ant-core` tag in
+# src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
+# the same Autonomi surface. Note the two tag series differ: releases (this
+# binary) are tagged `ant-cli-vX.Y.Z`, the crate is tagged `ant-core-vX.Y.Z`.
+# They are cut together, so the X.Y.Z matches; bump both or neither.
+#
 # Usage:
-#   scripts/download-sidecar.sh                  # latest ant-client release
+#   scripts/download-sidecar.sh                  # pinned release
 #   ANT_TAG=ant-cli-v0.1.2 scripts/download-sidecar.sh
 set -euo pipefail
 
