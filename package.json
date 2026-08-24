@@ -1,5 +1,5 @@
 {
-  "name": "vuetorrent",
+  "name": "anttorrent",
   "private": true,
   "version": "2.9.0",
   "type": "module",
@@ -14,10 +14,23 @@
     "preview-demo": "vite preview -m demo",
     "lint": "eslint --fix && prettier . -w -u",
     "test": "vitest run",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "dependencies": {
     "@ctrl/tinycolor": "^4.1.0",
+    "@reown/appkit": "^1.8.19",
+    "@reown/appkit-adapter-wagmi": "^1.8.19",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-opener": "^2.0.0",
+    "@tauri-apps/plugin-os": "^2.3.2",
+    "@tauri-apps/plugin-process": "^2.0.0",
+    "@tauri-apps/plugin-updater": "^2.0.0",
+    "@wagmi/core": "^3.4.0",
+    "viem": "^2.47.1",
     "@faker-js/faker": "^8.4.1",
     "@flatten-js/interval-tree": "^1.1.3",
     "@fontsource/roboto": "^5.0.13",
@@ -44,6 +57,7 @@
   },
   "devDependencies": {
     "@pinia/testing": "^0.1.3",
+    "@tauri-apps/cli": "^2.0.0",
     "@types/lodash.debounce": "^4.0.9",
     "@types/node": "^20.12.12",
     "@types/uuid": "^9.0.8",

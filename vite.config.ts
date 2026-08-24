@@ -2,6 +2,7 @@
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
+import { configDefaults } from 'vitest/config'
 import vuetify from 'vite-plugin-vuetify'
 import { resolve } from 'node:path'
 import topLevelAwait from 'vite-plugin-top-level-await'
@@ -59,6 +60,10 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: [resolve(__dirname, 'tests/setup.ts')],
+      // legacy/ant-ui holds the retired Nuxt frontend, kept only as reference
+      // for the Phase 3 port (§5.1). Its tests import through Nuxt's `~/`
+      // alias, which does not exist here, so vitest must not collect them.
+      exclude: [...configDefaults.exclude, 'legacy/**'],
       coverage: {
         reportsDirectory: './tests/unit/coverage'
       },

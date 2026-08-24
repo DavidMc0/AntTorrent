@@ -1,6 +1,7 @@
 import { useAddTorrentStore } from './addTorrents'
 import { useAppStore } from './app'
 import { useAuthStore } from './auth'
+import { useAutonomiSettingsStore } from './autonomiSettings'
 import { useContentStore } from './content'
 import { useDashboardStore } from './dashboard'
 import { useDialogStore } from './dialog'
@@ -19,6 +20,7 @@ export {
   useAddTorrentStore,
   useAppStore,
   useAuthStore,
+  useAutonomiSettingsStore,
   useContentStore,
   useDashboardStore,
   useDialogStore,
