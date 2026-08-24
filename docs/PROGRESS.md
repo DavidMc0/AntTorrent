@@ -41,6 +41,17 @@ Things that moved and will bite if assumed otherwise:
    finish `src/stores/autonomiSettings.ts` (only the devnet slice exists; the
    `load_devnet_manifest` action is still TODO).
 
+### Licensing (§9.7)
+
+**AntTorrent is GPL-3.0** — inherited from VueTorrent, accepted by the owner,
+settled. Keep the `LICENSE` file and VueTorrent's copyright notices, and
+publish source for any distributed build.
+
+**Still open:** `ant-ui` (the whole of `src-tauri/`) ships **no licence file**.
+That is a separate problem the GPL decision does not solve — you cannot
+relicense someone else's code, and a GPL-2-only grant would be outright
+incompatible. Settle with WithAutonomi **before the first distributed build**.
+
 ### Loose ends, none blocking
 
 - `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.

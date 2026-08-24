@@ -1135,6 +1135,18 @@ These must be resolved before or during the build phase indicated. Do not make a
 
 > ⚠ Open question: Augmented magnet links: AntTorrent should output augmented magnet links including an x.as parameter carrying the Autonomi content address (e.g. magnet:?xt=urn:btih:HASH&x.as=AUTONOMI_ADDRESS). This is a low-effort addition to the Autonomi detail tab. Confirm whether to include in v1 or defer.
 
+### 9.7 Licensing — raised Phase 3, one half resolved
+
+> ℹ **Resolved — AntTorrent ships under GPL-3.0, and that is accepted.** The base repository chosen in §5.0a, **VueTorrent, is GPL-3.0** (verified against the inherited `LICENSE`; it is GPL, not AGPL). AntTorrent is therefore a derivative work: distributing binaries means distributing the whole combined work under GPL-3.0 and making corresponding source available. This was an implicit consequence of the §5.0a base-repo decision that the spec never stated. The project owner has accepted it — there is no intent to charge for AntTorrent or restrict its use — so this is **settled, not a blocker**. Do not re-raise it, and do not propose a permissive relicence: it is not available.
+>
+> Obligations that still apply and must not be dropped: retain VueTorrent's copyright notices and the `LICENSE` file, state the licence in release artifacts, and publish corresponding source for any distributed build. Note the in-app "VueTorrent" wordmark is a *branding* question, not a licence one — GPL does not require keeping it, but the copyright notices must stay.
+
+> ⚠ **Open question — `ant-ui` ships NO licence file, and the owner's stance does not resolve this one.** The entire Rust backend in `src-tauri/` came from `WithAutonomi/ant-ui`, whose tree has no `LICENSE` or `COPYING` at root (confirmed against the pre-merge branch). Absent an explicit grant, default copyright reserves all rights: willingness to be open-source does not confer redistribution rights over **someone else's** code, and AntTorrent cannot license out what it was never licensed to use.
+>
+> Two distinct risks: (a) there may be no right to redistribute `src-tauri/` at all; (b) even with a grant, the terms must be **GPL-3.0 compatible** — MIT and Apache-2.0 are, **GPL-2.0-only is not**, and a GPL-2-only backend combined with a GPL-3 frontend cannot be distributed at all.
+>
+> **Resolve with WithAutonomi before the first distributed build** — not before the next phase. It costs an email now and a re-architecture later. Check `Cargo.toml` metadata and the repository's own README/releases first; the absence of a root licence file may simply be an oversight upstream.
+
 ## 10. Glossary
 
 | Term | Definition |
