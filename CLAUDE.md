@@ -25,24 +25,35 @@ features are additive and optional.
 
 ## Repository state — read before touching the frontend
 
-**This working directory is still an ant-ui fork (Nuxt 3 + Tailwind). That is not
-the target architecture.** Per §5.0a, the base repository becomes **VueTorrent**
-(Vite + Vue 3 + **Vuetify 3**), with ant-ui's `src-tauri/` ported onto it.
-Re-parenting is the next action and must happen before Phase 2c.
+**The §5.0a re-parenting is DONE.** This tree is now **VueTorrent v2.9.0**
+(Vite + Vue 3 + **Vuetify 3**) with ant-ui's `src-tauri/` on top. It was done
+in place, so the Phase 1–2c history, `origin` and the branch structure all
+survive; the migration lives on `re-parent-vuetorrent`. There is no Nuxt and
+no Tailwind here any more — do not reintroduce either.
 
-Consequences for right now:
-- Do **not** build new frontend code in this tree — it would be written against
-  Nuxt and immediately discarded. `stores/sidecars.ts` and the `app.vue` sidecar
-  wiring are already marked for rebuild in Phase 3.
-- Do **not** try to graft VueTorrent's Vite SPA into Nuxt. That is the dead end
-  §5.0a exists to prevent.
-- All new UI is **Vuetify 3**. There is no Tailwind in the target project, despite
-  `tailwind.config.cjs` existing here today.
-- Rust work in `src-tauri/` **is** the keeper — it re-parents unchanged.
+What that means now:
+- All new UI is **Vuetify 3**, written under `src/`. VueTorrent's own layout
+  and component conventions apply.
+- The frontend builds to **`vuetorrent/public/`**, not `dist/` — that is what
+  `frontendDist` points at. The dev server is on **3000**, not 1420.
+- `src/autonomi/` holds everything that talks to the Tauri bridge (payment,
+  wallet config, contract ABIs). Keep that boundary: nothing in there touches
+  qBittorrent, and nothing in VueTorrent's `src/services/qbit` touches Tauri.
+- **`legacy/ant-ui/` is reference material, not live code.** It holds the
+  retired Nuxt frontend because §5.1 says to *port* several of those files
+  (`utils/daemon-api.ts`, `stores/wallet.ts`, `stores/nodes.ts`, the wallet
+  and shell components) rather than rewrite them. Read from it; never import
+  from it, and never wire it into a build. `vitest` excludes it deliberately.
+- `stores/sidecars.ts` and the old `app.vue` sidecar wiring were **not**
+  carried over — Phase 3 rebuilds them against VueTorrent's root component.
+- Rust work in `src-tauri/` came across unchanged and is still the keeper.
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b, 2c complete. Next: re-parenting (§5.0a) — nothing else.
+Phases 1, 1.5, 2a, 2b, 2c complete. §5.0a re-parenting steps 1–6 complete.
+**Next: run the rewritten §5.0a step 7 re-verification, then Phase 3.** Step 7
+is not optional and its criteria were rewritten — the original four pass in all
+three of the failure modes Phase 2c found. Assert identity, not reachability.
 
 Four decisions are blocking, listed in the BUILD STATUS table at the top of the
 spec; the two Phase 2c raised (the 18080 migration path and foreign-qBittorrent
