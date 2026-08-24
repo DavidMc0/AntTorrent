@@ -1,0 +1,55 @@
+# AntTorrent — progress notes
+
+Running status only. `docs/SPECIFICATION.md` remains the source of truth;
+where the two disagree, the spec wins and this file is stale.
+
+**Last updated:** 2026-08-24 · branch `re-parent-vuetorrent` (unpushed)
+
+## Where we are
+
+Phases 1, 1.5, 2a, 2b, 2c complete. **The §5.0a re-parenting is done and
+step 7 passed on all nine criteria.**
+
+The tree is now **VueTorrent v2.9.0** (Vite + Vue 3 + Vuetify 3) with ant-ui's
+`src-tauri/` on top, re-parented **in place** — Phase 1–2c history, `origin`
+and the branch structure all survive, and the `vuetorrent` remote stays
+configured for deliberate upstream merges.
+
+Verified green: `vue-tsc` · `npm run build` → `vuetorrent/public` ·
+`npm test` 11 files / 54 tests · `cargo check` · step 7 end-to-end against a
+real foreign qBittorrent.
+
+Things that moved and will bite if assumed otherwise:
+
+- Frontend builds to **`vuetorrent/public/`**, not `dist/`. Dev server **3000**, not 1420.
+- **Sidecar startup lives in Rust's `setup()`**, not the frontend. Phase 3 must not put it back.
+- `src/autonomi/` owns the Tauri-bridge boundary; `legacy/ant-ui/` is read-only reference for the §5.1 port list.
+- App identity is AntTorrent: own `identifier`, own updater endpoint, own minisign key (`A9BDB356FA058DAA`, private key outside the repo — **back it up**).
+- `POLICY_KEYS` is six keys and re-asserts the WebUI handshake; credentials stay first-run-only.
+
+## What happens next
+
+1. **Phase 3 — VueTorrent inside Tauri.** Rebuild the sidecar store on
+   Vuetify/Pinia (status reporting only), and point VueTorrent's qBittorrent
+   service layer at `invoke('get_qbit_port')` / `get_qbit_credentials`. That
+   retires the `.env.development` dev-proxy default of 8080, which is
+   currently the reason the app logs `ECONNREFUSED` on startup.
+2. Port from `legacy/ant-ui/` as each phase needs it — `utils/daemon-api.ts`,
+   `stores/wallet.ts`, `stores/nodes.ts`, the wallet/shell components — and
+   finish `src/stores/autonomiSettings.ts` (only the devnet slice exists; the
+   `load_devnet_manifest` action is still TODO).
+
+### Loose ends, none blocking
+
+- `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.
+- Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.
+- Tauri package skew warning on every run: crate `tauri` 2.10.3 vs `@tauri-apps/api` 2.11.1. `Cargo.toml` says `tauri = "2"`, so `cargo update -p tauri` would align it.
+- Nothing pushed yet; `main` is still upstream ant-ui's `a3061f1`.
+
+### Blocking decisions (spec BUILD STATUS table)
+
+Four remain. The two most likely to bite: **the ant daemon reports no earnings
+data at all** (§7.10), and the beacon may not share the content upload's
+payment batch (§4.4). Also unvalidated: the **payment path at ant-core 0.5.0** —
+quoting/Merkle/batching only get real coverage in Phase 6, on mainnet with
+real ANT.
