@@ -50,10 +50,14 @@ What that means now:
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b, 2c complete. §5.0a re-parenting steps 1–6 complete.
-**Next: run the rewritten §5.0a step 7 re-verification, then Phase 3.** Step 7
-is not optional and its criteria were rewritten — the original four pass in all
-three of the failure modes Phase 2c found. Assert identity, not reachability.
+Phases 1, 1.5, 2a, 2b, 2c complete. **§5.0a re-parenting is complete and
+step 7 passed on all nine criteria (August 2026). Next: Phase 3.**
+
+**Sidecar startup lives in Rust's `setup()` hook, not the frontend.** Both
+`ensure_qbittorrent_running` and `ensure_daemon_running` are spawned there, so
+the lifecycle is symmetric with the `RunEvent::Exit` shutdown hook. Phase 3's
+rebuilt sidecar store must **not** reintroduce a frontend-driven start — it
+consumes `get_qbit_port` / `get_qbit_credentials` and reports status only.
 
 Four decisions are blocking, listed in the BUILD STATUS table at the top of the
 spec; the two Phase 2c raised (the 18080 migration path and foreign-qBittorrent

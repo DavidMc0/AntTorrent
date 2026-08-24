@@ -887,6 +887,40 @@ pub fn run() {
                 }
                 let _ = handle.emit("deep-link", urls);
             });
+
+            // Sidecar startup belongs to the app lifecycle, not to whichever
+            // frontend happens to be mounted.
+            //
+            // Shutdown already lives in the `RunEvent::Exit` hook below, but
+            // the *start* side used to be invoked from the Nuxt root
+            // component. §5.0a discards that component, so the re-parented app
+            // shipped able to kill a qBittorrent it never started — the
+            // asymmetry was invisible for as long as the old frontend existed.
+            // Owning both ends here makes the lifecycle symmetric and
+            // independent of the UI.
+            //
+            // Spawned rather than awaited: `ensure_qbittorrent_running` probes
+            // up to four ports with a 3s timeout each, and blocking `setup`
+            // would stall window creation for that long on a bad day.
+            let sidecar_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                match qbit_ops::ensure_qbittorrent_running(sidecar_handle.state::<QbitState>())
+                    .await
+                {
+                    Ok(url) => eprintln!("[sidecar] qBittorrent ready at {url}"),
+                    Err(e) => eprintln!("[sidecar] qBittorrent failed to start: {e}"),
+                }
+            });
+
+            // `ant` is deliberately left running on quit (nodes keep earning),
+            // so this is a no-op when a daemon from a previous run is alive.
+            tauri::async_runtime::spawn(async move {
+                match ensure_daemon_running().await {
+                    Ok(url) => eprintln!("[sidecar] ant daemon ready at {url}"),
+                    Err(e) => eprintln!("[sidecar] ant daemon failed to start: {e}"),
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
