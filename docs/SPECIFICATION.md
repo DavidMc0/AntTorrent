@@ -17,7 +17,8 @@
 > **Phase 2b** (qBittorrent sidecar lifecycle) — COMPLETE and verified end-to-end, including crash/orphan adoption by PID.
 > **Phase 2c** (qBittorrent hardening — 18080 move, ownership-proven adoption, windowless operation) — COMPLETE and verified end-to-end against a real foreign qBittorrent instance, July 2026. See the resolved blocks in §6.
 > **ant-core / daemon alignment** — COMPLETE, on the current release: crate `ant-core-v0.5.0`, binary `ant-cli-v0.3.1` (the numbers differ — pair by release date). Verified at runtime against mainnet with the correct daemon running. See the resolved block in §6.
-> **NEXT ACTION:** the repository re-parenting described in **§5.0a**.
+> **§5.0a repository re-parenting** — COMPLETE, August 2026. Base repo is now VueTorrent v2.9.0 with `src-tauri/` on top, re-parented in place so the Phase 1–2c history survives. **Step 7 re-verification PASSED on all nine identity-asserting criteria** — see the resolved blocks in §5.0a, including the sidecar-startup ownership change it forced.
+> **NEXT ACTION:** **Phase 3** (VueTorrent inside Tauri). None of the blocking decisions below gate it.
 >
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
 > | Decision | §  | Needed before |
