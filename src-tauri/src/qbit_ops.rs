@@ -121,10 +121,33 @@ fn generate_webui_credentials() -> (String, String) {
 ///   what keeps it off screen.
 /// - `SystemTrayEnabled` — `Hidden` depends on it; without a tray icon
 ///   qBittorrent has no way to restore the window and does not honour it.
+///
+/// The remaining three are the **handshake keys**: without them the sidecar
+/// is unreachable, so a stale or user-changed value silently breaks the app.
+/// They were previously written only when the profile was created, which left
+/// no recovery path short of deleting the profile.
+///
+/// - `WebUI\Enabled` — without it qBittorrent binds **no HTTP port at all**
+///   and logs only `(C) WebUI: Credentials are not set`. A user can turn this
+///   off in qBittorrent's own settings; re-asserting it is the whole point.
+/// - `WebUI\HostHeaderValidation` — off, or requests to `127.0.0.1:<port>`
+///   are rejected before they reach the API.
+/// - `LegalNotice\Accepted` — unaccepted, qBittorrent blocks on a console
+///   prompt at startup and never reaches the point of binding the WebUI.
+///
+/// **Credentials are deliberately NOT here.** `WebUI\Username` and
+/// `WebUI\Password_PBKDF2` stay first-run-only: re-asserting them would
+/// overwrite a password the user set in qBittorrent's own UI on every launch.
+/// A user-changed password still breaks adoption, but it fails *loudly* in
+/// `authenticate_as_ours` rather than silently binding no port. Adding them
+/// is a decision, not a routine change — as is anything else in this list.
 const POLICY_KEYS: &[(&str, &str, &str)] = &[
     ("Preferences", "General\\CheckForUpdates", "false"),
     ("Preferences", "General\\SystemTrayEnabled", "true"),
     ("GUI", "StartUpWindowState", "Hidden"),
+    ("Preferences", "WebUI\\Enabled", "true"),
+    ("Preferences", "WebUI\\HostHeaderValidation", "false"),
+    ("LegalNotice", "Accepted", "true"),
 ];
 
 /// Upsert `key=value` within `[section]`, appending the section if it is

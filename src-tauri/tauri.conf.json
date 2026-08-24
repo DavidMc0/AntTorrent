@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicholasgasior/tauri-v2-schema/refs/heads/master/tauri.conf.json",
-  "productName": "Autonomi",
+  "productName": "AntTorrent",
   "version": "0.8.2",
-  "identifier": "com.autonomi.ant-gui",
+  "identifier": "com.anttorrent.app",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
@@ -26,7 +26,7 @@
   "app": {
     "windows": [
       {
-        "title": "Autonomi",
+        "title": "AntTorrent",
         "width": 1200,
         "height": 800,
         "minWidth": 800,
@@ -42,9 +42,9 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/WithAutonomi/ant-ui/releases/latest/download/latest.json"
+        "https://github.com/DavidMc0/AntTorrent/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIzQkZDNDhGOUU3NkMyRDEKUldUUnduYWVqOFMvc3dXbHFiK2F4SGdHNVlCV2l3Q2RoMG9ENW8zNTRGdTl6WmRrWC9iZno2RloK"
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE5QkRCMzU2RkEwNThEQUEKUldTcWpRWDZWck85cVR5ejYxTDlRWVQ4LzBrNFBiSXpvS1o2NGxSRndZU1hoUEZ2UUZmT3lhTE0K"
     },
     "deep-link": {
       "desktop": {

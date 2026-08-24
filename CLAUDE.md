@@ -42,10 +42,12 @@ Consequences for right now:
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b complete. Next: re-parenting (§5.0a), then Phase 2c.
+Phases 1, 1.5, 2a, 2b, 2c complete. Next: re-parenting (§5.0a) — nothing else.
 
-Six decisions are blocking, listed in the BUILD STATUS table at the top of the
-spec. The two most likely to bite: **the ant daemon reports no earnings data at
+Four decisions are blocking, listed in the BUILD STATUS table at the top of the
+spec; the two Phase 2c raised (the 18080 migration path and foreign-qBittorrent
+adoption) are resolved and struck through there. Of the four that remain, the two
+most likely to bite: **the ant daemon reports no earnings data at
 all** (§7.10), and the beacon may not share the content upload's payment batch
 (§4.4). Do not build against either assumption.
 
