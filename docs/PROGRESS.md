@@ -46,6 +46,18 @@ Things that moved and will bite if assumed otherwise:
 - Tauri package skew warning on every run: crate `tauri` 2.10.3 vs `@tauri-apps/api` 2.11.1. `Cargo.toml` says `tauri = "2"`, so `cargo update -p tauri` would align it.
 - Nothing pushed yet; `main` is still upstream ant-ui's `a3061f1`.
 
+### Live experiment running (do not kill)
+
+One mainnet node is deliberately left running to accrue real earnings:
+**node2, PID varies, antnode 0.17.1**, data dir `%APPDATA%\ant\nodes\node-2`,
+rewards address `<rewards address>`, supervised by the `ant` daemon on port 54538.
+Started 2026-08-24.
+
+The daemon is `src-tauri/target/debug/ant.exe`. If a `cargo`/`tauri` build ever
+fails with a file lock on that path, **stop the daemon, build, restart it** —
+node processes are decoupled from the daemon lifecycle (`kill_on_drop(false)`),
+so the node keeps running and keeps earning throughout.
+
 ### Blocking decisions (spec BUILD STATUS table)
 
 Four remain. The two most likely to bite: **the ant daemon reports no earnings

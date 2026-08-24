@@ -23,7 +23,7 @@
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
 > | Decision | §  | Needed before |
 > |---|---|---|
-> | Earnings data source (metrics port vs on-chain delta) — the daemon reports none | §7.10 | Phase 7 briefing |
+> | Earnings data source — **metrics port ELIMINATED** (compiled out of ant-node 0.17.1); now B (on-chain delta, aggregate only) vs C (node's local `paid_list.mdb`, per-node but undocumented) | §7.10 | Phase 7 briefing |
 > | Does the beacon really share the content upload's payment batch? | §4.4 | Phase 6 UX copy |
 > | ~~18080 migration path~~ — RESOLVED, no migration needed (see §6) | §6 | ~~Phase 2c~~ |
 > | ~~AntTorrent can adopt and then kill the user's own qBittorrent~~ — RESOLVED, ownership proven before adoption (see §6) | §6 | ~~Phase 2c~~ |
@@ -832,6 +832,18 @@ Two candidate sources, neither yet validated:
 **Option B — on-chain balance delta.** Watch the rewards address on Arbitrum One and attribute increases to node activity. Requires no new daemon capability and is trivially reliable at the aggregate level, but cannot attribute earnings to a specific node when several share one rewards address — which is the default, since §3.4 step 5 auto-fills every node with the connected wallet address. Would support the toolbar indicator and the summary bar, but not the per-node column.
 
 Resolve by testing Option A against a running antnode. If the metric exists, take A. If it does not, take B and **remove the per-node earnings column from §7.3**, keeping earnings aggregate-only — do not ship a column that silently reads zero. Either way, decide before Phase 7 is briefed; the answer changes the Nodes page layout, not just its plumbing.
+
+> ⛔ **Option A is ELIMINATED — tested against a real running node on mainnet, August 2026.** `ant-node` **0.17.1 ships with its metrics server compiled out.** The `--metrics-port <PORT>` flag still exists in `--help` ("Metrics port for Prometheus scraping (0 to disable)", env `ANT_METRICS_PORT`) because the clap argument is declared unconditionally — but there is no server behind it. It is a **silent no-op**: the node starts normally, reports `running`, and opens **no TCP listener at all** (only QUIC/UDP). Verified three ways: the flag form, the env-var form, and a string scan of the shipped binary, which contains **zero** occurrences of `# HELP`, `# TYPE`, `prometheus`, `open-metrics` or any `ant_node_*` metric name. Control: the same scan *does* find `metrics-port` and its help text, so the binary is not packed and the absence is real.
+>
+> Two related corrections to the paragraph above, both wrong as written:
+> - **"Each node is assigned a `metrics_port` by the daemon" is false at ant-core 0.5.0.** `AddNodeOpts` has no `metrics_port` field, and `NodeConfig` does not return one. That field exists only in ant-ui's `utils/daemon-api.ts`, which is **stale** — see the note in §7.7.
+> - **The daemon never enables metrics regardless.** `supervisor.rs` contains no occurrence of the string `metrics`; the spawned command line is `--rewards-address --root-dir --bootstrap… --stop-on-upgrade --evm-network` and nothing else. Passing `ANT_METRICS_PORT` through `AddNodeOpts.env_variables` reaches the process but changes nothing, because the server is not in the build.
+>
+> **Consequence:** per-node earnings attribution has no available source. Unless Option C below is taken, apply this section's own instruction — take **Option B** and **remove the per-node earnings column from §7.3**, keeping earnings aggregate-only.
+
+**Option C — the node's local `paid_list` database (NEW, untested).** Each running node maintains `<data_dir>/paid_list.mdb`, an LMDB database alongside `chunks.mdb`. On a node minutes old it was already 2.1 MB and growing. The name and placement strongly suggest a per-node record of payments received, which is exactly the per-node attribution Option A was wanted for, and it needs no daemon change. **Risks, which are real:** it is an undocumented internal store, its schema is not a public contract and can change without notice, and reading another process's LMDB while that process holds it open is fragile. Would need a spike to confirm the contents mean what the name implies before any UI is designed around it.
+
+> ⚠ **Still open — narrowed to a product decision between B and C.** The empirical question is settled; what remains is whether per-node attribution is worth taking a dependency on an undocumented internal database. **B** is safe, aggregate-only, and costs the §7.3 column. **C** preserves the column at the price of coupling to ant-node internals. A useful middle path: ship **B** now so earnings work at all, and treat **C** as a spike that can upgrade the display later without changing the data model.
 
 ## 8. Discovery Layer
 
