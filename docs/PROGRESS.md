@@ -53,10 +53,17 @@ One mainnet node is deliberately left running to accrue real earnings:
 rewards address `<rewards address>`, supervised by the `ant` daemon on port 54538.
 Started 2026-08-24.
 
-The daemon is `src-tauri/target/debug/ant.exe`. If a `cargo`/`tauri` build ever
-fails with a file lock on that path, **stop the daemon, build, restart it** —
-node processes are decoupled from the daemon lifecycle (`kill_on_drop(false)`),
-so the node keeps running and keeps earning throughout.
+The daemon runs from `src-tauri/target/debug/ant.exe`, so **that file is locked
+while a node is being supervised**. Since `tauri-build` 2.6.3 this breaks builds
+outright, not occasionally: it re-stages the sidecar unconditionally where the
+older version skipped an unchanged file, and panics with
+`PermissionDenied … Access is denied` on the locked path.
+
+**Workaround, verified:** stop the daemon → build → relaunch. Node processes are
+decoupled from the daemon lifecycle (`kill_on_drop(false)`), so the node keeps
+running and keeps earning throughout, and the next daemon adopts it from the
+registry by PID. Confirmed live: the node survived a daemon kill and a full
+rebuild with its uptime counter unbroken and the same PID.
 
 ### Blocking decisions (spec BUILD STATUS table)
 
