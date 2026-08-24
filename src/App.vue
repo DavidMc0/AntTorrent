@@ -5,7 +5,7 @@ import Navbar from '@/components/Navbar/Navbar.vue'
 import { TitleOptions } from '@/constants/vuetorrent'
 import { formatPercent, formatSpeed } from '@/helpers'
 import { backend } from '@/services/backend'
-import { useAddTorrentStore, useAppStore, useAuthStore, useDialogStore, useLogStore, useMaindataStore, usePreferenceStore, useTorrentStore, useVueTorrentStore } from '@/stores'
+import { useAddTorrentStore, useAppStore, useAuthStore, useDialogStore, useLogStore, useMaindataStore, usePreferenceStore, useSidecarsStore, useTorrentStore, useVueTorrentStore } from '@/stores'
 import { storeToRefs } from 'pinia'
 import { onBeforeMount, watch, watchEffect } from 'vue'
 
@@ -18,10 +18,16 @@ const maindataStore = useMaindataStore()
 const { serverState } = storeToRefs(maindataStore)
 const { torrents } = storeToRefs(useTorrentStore())
 const preferencesStore = usePreferenceStore()
+const sidecarsStore = useSidecarsStore()
 const vuetorrentStore = useVueTorrentStore()
 const { language, uiTitleCustom, uiTitleType, useBitSpeed } = storeToRefs(vuetorrentStore)
 
 const checkAuthentication = async () => {
+  // Under Tauri the qBittorrent client has no usable base URL until Rust
+  // reports the resolved port, so connect the sidecar first. In a browser this
+  // is a no-op and the Vite proxy applies. `updateAuthStatus` then confirms the
+  // session in both cases.
+  await sidecarsStore.connect()
   await authStore.updateAuthStatus()
 }
 

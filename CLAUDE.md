@@ -70,8 +70,16 @@ all** (§7.10), and the beacon may not share the content upload's payment batch
 
 1. **qBittorrent Web API** at `localhost:18080` — ALL torrent data. Always read
    the resolved port via `invoke('get_qbit_port')`; never hardcode it. Accessed
-   only from VueTorrent's existing qBittorrent service layer. Never call it from
-   Rust (the readiness probe in `qbit_ops.rs` is the sole exception).
+   only from VueTorrent's existing qBittorrent service layer. **No torrent
+   logic in Rust** — the readiness/ownership probes in `qbit_ops.rs` are the
+   sole exception.
+   **The bytes do travel through Rust, and must.** qBittorrent 5.2.2 has no
+   CORS support whatsoever (zero `Access-Control-*` in the binary, `OPTIONS`
+   returns 501) and its CSRF check 401s any request carrying a foreign
+   `Origin` — reads included — so the webview cannot call it directly at all.
+   `src/services/qbit/tauriAdapter.ts` is an axios **transport** over
+   `tauri-plugin-http`; every call still originates in the Vue service layer.
+   Do not read this as licence to add torrent commands to Rust.
 2. **Tauri `invoke()` bridge** — ALL Autonomi operations: upload, nodes,
    discovery, EBR, wallet. Never use it for torrent data.
 3. **x0xd REST/SSE** at a dynamic port (read from its `api.port` file) — ALL

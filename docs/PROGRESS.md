@@ -29,11 +29,13 @@ Things that moved and will bite if assumed otherwise:
 
 ## What happens next
 
-1. **Phase 3 — VueTorrent inside Tauri.** Rebuild the sidecar store on
-   Vuetify/Pinia (status reporting only), and point VueTorrent's qBittorrent
-   service layer at `invoke('get_qbit_port')` / `get_qbit_credentials`. That
-   retires the `.env.development` dev-proxy default of 8080, which is
-   currently the reason the app logs `ECONNREFUSED` on startup.
+1. **Phase 3 — DONE and verified.** VueTorrent shows live torrent data inside
+   the Tauri shell. qBittorrent could not be called from the webview at all
+   (no CORS support; CSRF 401s any foreign `Origin`), so its transport now goes
+   through Rust via `src/services/qbit/tauriAdapter.ts` — transport only, no
+   torrent logic in Rust. The sidecar store is rebuilt as status-reporting
+   only. **Outstanding: add-a-magnet via the UI click path needs a human pass**
+   — verification drove the add through the API.
 2. Port from `legacy/ant-ui/` as each phase needs it — `utils/daemon-api.ts`,
    `stores/wallet.ts`, `stores/nodes.ts`, the wallet/shell components — and
    finish `src/stores/autonomiSettings.ts` (only the devnet slice exists; the

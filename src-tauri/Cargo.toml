@@ -17,6 +17,21 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-os = "2"
 tauri-plugin-process = "2"
+# Transport for the qBittorrent Web API only. qBittorrent 5.2.2 has NO CORS
+# support (zero Access-Control-* in the binary, OPTIONS returns 501) and its
+# CSRF check 401s any request carrying a foreign Origin, so the webview cannot
+# reach it directly. Requests issued from Rust carry no Origin and are not
+# subject to browser CORS. `cookies` is required: qBittorrent's session is the
+# QBT_SID_<port> cookie, and without a jar every request re-authenticates.
+# `unsafe-headers` is REQUIRED, despite the name, and is not optional here.
+# The plugin unconditionally appends an `Origin` header set to the webview's
+# own URL (`http://localhost:3000` in dev, `http://tauri.localhost` in a built
+# app). qBittorrent's CSRF check 401s any request whose Origin does not match
+# its own host, so every call fails with
+# "Origin header & Target origin mismatch" in the qBittorrent log. Only with
+# this feature does the plugin honour an explicitly-empty `Origin` by removing
+# the header entirely — which is what the adapter sends. See tauriAdapter.ts.
+tauri-plugin-http = { version = "2", features = ["cookies", "unsafe-headers"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

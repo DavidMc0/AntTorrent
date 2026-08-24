@@ -847,6 +847,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_process::init())
+        // Transport for the qBittorrent Web API. See the note in Cargo.toml:
+        // qBittorrent has no CORS support and 401s any foreign Origin, so the
+        // webview cannot call it directly. This does NOT move torrent logic
+        // into Rust — the service layer stays in Vue; only the bytes travel
+        // through here.
+        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AutonomiState::new())
         .manage(Arc::new(SseState::new()))

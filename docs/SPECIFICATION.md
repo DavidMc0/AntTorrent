@@ -661,6 +661,19 @@ Claude Code brief: "Wire the VueTorrent frontend — already the base repository
 
 > ✅ Claude Code — tip: VueTorrent already handles qBittorrent API communication via its existing service layer. Do not rewrite this. Only configure the base URL — everything else already works.
 
+> ⛔ **Corrected (Phase 3, August 2026) — "only configure the base URL" is NOT sufficient under Tauri, and no qBittorrent setting makes it so.** `QBitProvider` uses a *relative* `baseURL: 'api/v2'`, which is correct only when qBittorrent serves VueTorrent itself or the Vite dev proxy is in front. Under Tauri the page origin is `http://localhost:3000` (dev) / `http://tauri.localhost` (built), so the call becomes cross-origin — and measured against the bundled 5.2.2:
+> - a request carrying **any** foreign `Origin` is rejected **401**, reads included (qBittorrent's own CSRF check, logged as `Origin header & Target origin mismatch`);
+> - `OPTIONS` preflight returns **501 Not Implemented**;
+> - the binary contains **zero** `Access-Control-*` strings — there is no CORS support to enable.
+>
+> **Resolution: route the transport through Rust.** `src/services/qbit/tauriAdapter.ts` is an axios adapter over `tauri-plugin-http`, applied only when `isTauri()` so browser/dev use is unaffected. None of QBitProvider's ~100 methods changed; `setBaseUrl()` points it at the port `get_qbit_port` resolved. See the amended backend-boundary rule in CLAUDE.md: this is transport, not logic.
+>
+> > ⛔ **`tauri-plugin-http` needs the `unsafe-headers` feature, despite the name.** The plugin **unconditionally appends** an `Origin` header set to the webview's own URL, which is precisely what qBittorrent rejects — so the naive integration fails with every request 401ing while login appears to succeed. Only with `unsafe-headers` does the plugin honour an explicitly-empty `Origin` by removing the header entirely, which is what the adapter sends. The `cookies` feature is also required: qBittorrent's session is the `QBT_SID_<port>` cookie. Note the plugin's `.cookies` file is flushed on exit, so an empty file mid-session is **not** evidence the jar is broken.
+>
+> > ⛔ **VueTorrent's own login path is broken against qBittorrent 5.x** and had to be fixed here. `QbitProvider.login` used `validateStatus: status === 200 || status === 403`, so a successful **204** threw into the error branch and returned `undefined`; `authStore` then compared that to `'Ok.'`, the 4.x body contract. This is the same trap §6 documents for the Rust side. `login()` now keys off status and normalizes to `'Ok.'`/`'Fails.'` so callers keep one contract across 4.x and 5.x. **Do not reintroduce a body-text comparison.**
+>
+> ℹ **Phase 3 verified end-to-end, August 2026.** Transfers page renders live data from the sidecar (torrent list, per-torrent state, alltime/session stats, free space, torrent count); a magnet added through the Web API appears in the UI; and download progress updates in real time — observed sweeping 40.4% → 55.0% with downloaded bytes, ETA and speed all moving between frames. A plain browser `fetch` to the same URL still throws `Failed to fetch`, confirming the adapter is what makes it work rather than some incidental relaxation. **Not yet exercised: adding a magnet by clicking through the UI** — the add was driven through the API, so the click path wants a human pass.
+
 ### Phase 4 — Autonomi Pinia store and service
 
 Goal: The Autonomi state layer exists and persists, ready for UI to consume.

@@ -20,7 +20,9 @@ import type { AddTorrentPayload, AppPreferencesPayload, CreateFeedPayload, GetTo
 import type { MaindataResponse, SearchResultsResponse, TorrentPeersResponse } from '@/types/qbit/responses'
 import type { AxiosInstance } from 'axios'
 import axios from 'axios'
+import { isTauri } from '@tauri-apps/api/core'
 import type IProvider from './IProvider'
+import { tauriHttpAdapter } from './tauriAdapter'
 
 type Parameters = Record<string, any>
 
@@ -30,10 +32,23 @@ export default class QBitProvider implements IProvider {
 
   private constructor() {
     this.axios = axios.create({
-      baseURL: 'api/v2'
+      // Relative by default: correct when VueTorrent is served by qBittorrent
+      // itself or proxied by the Vite dev server. Under Tauri the page origin
+      // is `tauri.localhost`, so `setBaseUrl` replaces this with an absolute
+      // URL built from the port the Rust side resolved.
+      baseURL: 'api/v2',
+      // Only under Tauri: qBittorrent has no CORS support and 401s any foreign
+      // Origin, so webview requests cannot reach it. See tauriAdapter.ts. In a
+      // plain browser the default XHR adapter and the Vite proxy still apply.
+      ...(isTauri() ? { adapter: tauriHttpAdapter } : {})
     })
 
     this.axios.defaults.headers.post['Content-Type'] = 'application/x-www-form-urlencoded'
+  }
+
+  /** Point the client at the qBittorrent instance the Rust side resolved. */
+  public setBaseUrl(baseUrl: string) {
+    this.axios.defaults.baseURL = `${baseUrl.replace(/\/+$/, '')}/api/v2`
   }
 
   public static getInstance() {
@@ -113,12 +128,35 @@ export default class QBitProvider implements IProvider {
 
   /// AuthController ///
 
+  /**
+   * Returns `'Ok.'` on success and `'Fails.'` otherwise, normalized across
+   * qBittorrent versions so callers keep a single contract.
+   *
+   * The `Ok.` / `Fails.` body pair is 4.x-era. Measured on the bundled 5.2.2:
+   * success is **204 with an empty body** plus a `QBT_SID_<port>` cookie, and
+   * failure is **401** with the body `Unauthorized`. The previous
+   * `validateStatus` accepted only 200 and 403, so a successful 5.x login threw
+   * into the error branch and returned undefined — the caller then compared
+   * that to `'Ok.'` and concluded the login had failed. Status is the reliable
+   * signal on both; the body is not.
+   */
   async login(params: LoginPayload): Promise<string> {
     const payload = new URLSearchParams(params as Parameters)
-    return this.axios.post('/auth/login', payload, { validateStatus: (status: number) => status === 200 || status === 403 }).then(
-      res => res.data,
-      err => console.log(err)
-    )
+    return this.axios
+      .post('/auth/login', payload, {
+        validateStatus: (status: number) => (status >= 200 && status < 300) || status === 401 || status === 403
+      })
+      .then(
+        res => {
+          if (res.status === 204) return 'Ok.'
+          if (res.status === 200) return typeof res.data === 'string' && res.data.trim() === 'Ok.' ? 'Ok.' : 'Fails.'
+          return 'Fails.'
+        },
+        err => {
+          console.error('qBittorrent login request failed', err)
+          return 'Fails.'
+        }
+      )
   }
 
   async logout(): Promise<void> {
