@@ -49,6 +49,16 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       port: 3000,
+      // tauri.conf.json's devUrl hardcodes 3000, so a silent fallback to
+      // another port would leave the desktop shell pointing at nothing.
+      strictPort: true,
+      watch: {
+        // Vite's watcher otherwise descends into the Rust build directory and
+        // dies with EBUSY on target/debug/deps/*.dll the moment cargo has the
+        // file open — which is always, during `tauri dev`. Nothing under
+        // src-tauri/ is an input to the frontend build.
+        ignored: ['**/src-tauri/**']
+      },
       proxy: {
         '/api': {
           target: `${proxyTarget}:${qBittorrentPort}`,
