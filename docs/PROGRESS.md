@@ -3,7 +3,7 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-08-24 · branch `re-parent-vuetorrent` · **pushed to
+**Last updated:** 2026-08-31 · branch `re-parent-vuetorrent` · **pushed to
 `origin`** (`DavidMc0/AntTorrent`)
 
 ## Where we are
@@ -20,6 +20,12 @@ configured for deliberate upstream merges. The UI is upstream VueTorrent
 Verified green: `vue-tsc` · `npm run build` → `vuetorrent/public` ·
 `npm test` 11 files / 54 tests · `cargo check` · §5.0a step 7 on all nine
 identity-asserting criteria · Phase 3 live in the running app.
+
+**Phase 3 acceptance is fully closed.** Alongside the live transfer data and
+real-time progress, **adding a magnet link by clicking through the UI was
+done by hand in the 2026-08-24 session and worked** — it went unrecorded at
+the time, and both this file and §6 of the spec wrongly listed it as the one
+unexercised item. It is not outstanding.
 
 ## What was done in the 2026-08-24 session
 
@@ -43,6 +49,22 @@ identity-asserting criteria · Phase 3 live in the running app.
 8. **Phase 3**: VueTorrent live inside Tauri via a Rust HTTP transport.
 9. **Recorded §9.7 licensing**: GPL-3.0 accepted; ant-ui's grant still open.
 
+## What was done in the 2026-08-31 session
+
+Documentation and environment only — no code changed.
+
+1. **Settled both Phase 4 judgement calls** (persistence, service location) —
+   recorded below and in CLAUDE.md.
+2. **Stopped the ant daemon** to release the build lock; node2 kept running.
+3. **Explained the 27 Aug node restart**: an unprompted daemon-driven
+   `antnode` upgrade, 0.17.1 → 0.17.2. Documented the workarounds.
+4. **Corrected the Phase 3 record** in this file and in §6 of the spec —
+   adding a magnet through the UI was in fact done by hand and worked.
+5. **Re-synced CLAUDE.md**, which still said "Next: Phase 3" and claimed
+   `stores/sidecars.ts` had not been carried over.
+6. **Checked qBittorrent releases**: latest is `release-5.2.3` (2026-07-06),
+   one patch ahead of our pinned 5.2.2. Deliberately not bumped — see below.
+
 ## Next session — Phase 4
 
 Phase 4 is the Autonomi Pinia store and a **stub** service. No real uploads, no
@@ -54,23 +76,76 @@ wallet, no Rust changes expected. Suggested opening prompt:
 > `{ status: 'unpinned' | 'uploading' | 'pinned' | 'interrupted', address?, cost?, uploadedAt? }`,
 > auto-representing every completed torrent from the existing torrents store as
 > `unpinned` if unseen, persisted so pin status survives restarts. Add
-> `autonomiService.ts` with stubs only — `uploadPath()` returning a fake address
-> after 2s, `getQuote()` returning 0.05 after 500ms — to be replaced in Phase 6.
-> Follow VueTorrent's existing store conventions (setup-style Pinia, registered
-> in `src/stores/index.ts`). Don't build UI: that's Phase 5.
+> `src/autonomi/autonomiService.ts` with stubs only — `uploadPath()` returning
+> a fake address after 2s, `getQuote()` returning 0.05 after 500ms — to be
+> replaced in Phase 6. Persist via VueTorrent's `pinia-persistence-plugin` to
+> `backendStorage` + `localStorage`, as `src/stores/vuetorrent.ts` does — not
+> the Tauri store plugin. Follow VueTorrent's existing store conventions
+> (setup-style Pinia, registered in `src/stores/index.ts`). Don't build UI:
+> that's Phase 5.
 
-Two judgement calls worth raising with me before you start:
+Both judgement calls are now **settled by the owner (2026-08-31)** — treat
+them as fact:
 
-- **Persistence mechanism.** The Phase 4 brief says "the Tauri store plugin",
-  but VueTorrent already uses `pinia-persistence-plugin` with its own backend.
-  Picking one is a real decision — the Tauri plugin ties state to the desktop
-  shell, VueTorrent's ties it to qBittorrent's config storage.
+- **Persistence: VueTorrent's `pinia-persistence-plugin`, to both
+  `backendStorage` and `localStorage`**, mirroring `src/stores/vuetorrent.ts`.
+  Not the Tauri store plugin: it is not installed (no `tauri-plugin-store` in
+  `src-tauri/Cargo.toml`, no `@tauri-apps/plugin-store` in `package.json`, no
+  `store:*` entry in `src-tauri/capabilities/default.json`), and adopting it
+  would pull Rust changes, an npm dependency and a capability grant into a
+  phase the brief says needs none. `backendStorage` also has the better
+  semantics: pin status belongs to the torrent, so it should follow the
+  qBittorrent instance rather than the desktop install.
+- **`autonomiService.ts` goes in `src/autonomi/`**, not `src/services/`.
+  Phase 6 turns every stub in it into an `invoke()` call, and `src/autonomi/`
+  is the declared Tauri-bridge boundary; `src/services/` stays qBittorrent
+  territory. The store stays at `src/stores/useAutonomiStore.ts` per
+  VueTorrent convention, registered in both blocks of `src/stores/index.ts`.
 - **`legacy/ant-ui/` is reference only.** Read from it; never import it.
+
+## W@tch review (2026-08-31) — open items for the owner
+
+`Autonomi_Apps_Reference_v5.md` was reviewed against this project. The binding
+facts are in CLAUDE.md. Three items touch decisions the spec marks **settled**,
+so they are raised here rather than changed unilaterally:
+
+1. **Channels vs our discovery stack (§8).** W@tch ships "signed head record on
+   a replicated x0x topic" — `{seq, manifest_address, sig}` in a CRDT KV store
+   on a topic derived from a public identity key, subscribers ignoring anything
+   not signed by that key. Two of our assumptions weaken: gossip is **less
+   ephemeral** than §8 assumes (a late joiner gets the head from *any* online
+   subscriber, so the publisher need not be online), and signing the head
+   **transitively signs the content**. Residual gap: x0x has **no
+   store-and-forward** — if every peer is offline the pointer is unreachable,
+   which is exactly what our append-chain covers. Decision: does Phase 9b adopt
+   the Channels shape, or keep the chain as designed?
+2. **The pin certificate (CLAUDE.md, "do not deviate").** Our rule is one
+   standalone certificate chunk per pin, uploaded after the content. If a signed
+   head covers content transitively, part of that machinery may be redundant.
+   It is **not** a straight swap — our certificate is permanent and per-pin,
+   an x0x head is neither — so the rule stands until you say otherwise.
+3. **Public vs private pinning.** Public upload leaks the root data map in
+   plaintext, so pinned torrent content becomes trawlable by node operators.
+   Arguably intended for a torrent client, but it should be an explicit,
+   stated decision.
+
+Not relevant to us, for the record: the embedded range server, chunk LRU /
+prefetch tuning, the Android `HOME` shim, and the hot-wallet signing path
+(our split WalletConnect flow is the better default, and W@tch lists external
+signing as still open on their side).
+
+**Also flagged:** the reference doc's Windows section still claims "VueTorrent
+is Nuxt 3, not plain Vue 3". That is wrong and contradicts §5.0a. Worth
+correcting in the source document, since it sits in the Claude project context
+and will mislead future sessions.
 
 ## Standing constraints (will bite if assumed otherwise)
 
 - Frontend builds to **`vuetorrent/public/`**, not `dist/`. Dev server **3000**, not 1420.
 - **Sidecar startup lives in Rust's `setup()`**, not the frontend — do not move it back.
+- **Develop Phase 6 on a local devnet, accept on mainnet.** The old "mainnet
+  only, no free environment" rule was amended 2026-08-31 (§9.2); the devnet
+  plumbing already exists in this tree.
 - **qBittorrent is unreachable from the webview.** No CORS support at all, and
   its CSRF check 401s any foreign `Origin`. All calls go through
   `src/services/qbit/tauriAdapter.ts` (transport only — no torrent logic in
@@ -96,24 +171,50 @@ incompatible. Settle with WithAutonomi **before the first distributed build**.
 ## Live experiment running (do not kill)
 
 One mainnet node is deliberately left running to accrue real earnings:
-**node2, PID 19800, antnode 0.17.1**, data dir `%APPDATA%\ant\nodes\node-2`,
-rewards address `<rewards address>`, supervised by the `ant` daemon. Started
-2026-08-24, ~104 min uptime at session end.
+**node2** (registry id `2`), data dir `%APPDATA%/ant/nodes/node-2`, rewards
+address `<rewards address>`, `evm_network: arbitrum-one`. Originally started
+2026-08-24. **Do not record its PID here** — see below.
 
-**Why it matters:** §7.10's metrics-port option is **eliminated** — ant-node
-0.17.1 ships with its metrics server compiled out, so `--metrics-port` is a
-silent no-op. The remaining choice is **B** (on-chain balance delta, aggregate
-only) vs **C** (the node's local `paid_list.mdb`, per-node but undocumented).
-Once the address has actually been paid, check the Arbitrum One balance to
-confirm B end-to-end, and spike `paid_list.mdb` to see whether its contents
-mean what the name implies.
+**It auto-upgraded and restarted on 2026-08-27.** The node was not restarted
+by the owner. The `ant` daemon upgraded it **0.17.1 → 0.17.2** in place,
+rewriting `nodes/node-2/ant-node`, restarting the process under a new PID
+(19800 → 8484) and updating `node_registry.json`'s `version`. `upgrade_channel`
+is `null`, so null does **not** mean "no upgrades". The shared
+`%APPDATA%/ant/bin/` still contains only the 0.17.1 binary — the new one went
+straight into the node directory, so that folder is not a reliable version
+signal either.
 
-**Build lock:** the daemon runs from `src-tauri/target/debug/ant.exe`, so that
-file is locked while a node is supervised. Since `tauri-build` 2.6.3 this
-breaks builds outright — `PermissionDenied … Access is denied`.
-**Workaround, verified twice:** stop the daemon → build → relaunch. Nodes are
-decoupled from the daemon (`kill_on_drop(false)`), keep running and keep
-earning, and the next daemon adopts them from the registry by PID.
+**Working around it, since it will happen again:**
+- Identify the node by `service_name` / `data_dir`, never by PID.
+- Read live state from `%APPDATA%/ant/node_registry.json` (version, rewards
+  address, binary path) and `%APPDATA%/ant/daemon.pid` + `daemon.port`, or run
+  `ant node status`. Do not trust a PID or version written in these notes.
+- Treat any uptime-derived measurement as invalid. This does **not** threaten
+  §7.10's **option B** (on-chain balance delta): the Arbitrum One total is
+  cumulative and survives restarts. It does rule out anything that assumes
+  continuous uptime.
+- Our `ant-cli` / `ant-core` pins do **not** pin `antnode`. Node version drift
+  is expected and outside our control.
+
+**Why the node matters:** §7.10's metrics-port option is **eliminated** —
+ant-node ships with its metrics server compiled out, so `--metrics-port` is a
+silent no-op (the registry still carries a vestigial
+`ANT_METRICS_PORT: 13001`). The remaining choice is **B** (on-chain balance
+delta, aggregate only) vs **C** (the node's local `paid_list.mdb`, per-node but
+undocumented). **Overdue:** the address has now been live a week — check the
+Arbitrum One balance to confirm B end-to-end, and spike `paid_list.mdb`. Gates
+Phase 7, not Phase 4.
+
+**Build lock — the daemon is currently STOPPED.** The daemon runs from
+`src-tauri/target/debug/ant.exe`, so while it is up that file is locked and
+since `tauri-build` 2.6.3 builds fail outright with `PermissionDenied … Access
+is denied`. It was stopped on 2026-08-31 (`ant node daemon stop`, was PID
+25964) and the lock is confirmed released; **node2 kept running throughout**,
+as designed (`kill_on_drop(false)`). Relaunch with `ant node daemon start` or
+just by starting the app — the next daemon adopts node2 from the registry.
+Note there is also a separately installed `antd.exe` under
+`C:/Program Files/Autonomi/antd/`; it is **not** the supervisor —
+`daemon.pid` pointed at our sidecar.
 
 ## Loose ends, none blocking
 
@@ -121,6 +222,15 @@ earning, and the next daemon adopts them from the registry by PID.
 - Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.
 - `.env.development` still points the Vite dev proxy at qBittorrent port 8080. Harmless now that the adapter bypasses the proxy, but misleading.
 - `main` is still upstream ant-ui's `a3061f1`; all work is on `re-parent-vuetorrent`.
+- **qBittorrent 5.2.3 is out** (2026-07-06); we are pinned to `release-5.2.2`
+  in `scripts/download-sidecar-qbittorrent.ps1`. **Deliberately not bumped
+  yet.** It is a patch release on the same minor, so the Web API contract is
+  unchanged and the risk is low — but every Phase 2c/3 measurement the
+  architecture rests on (no CORS at all, `OPTIONS` → 501, foreign-`Origin`
+  401, 204 login, PBKDF2 credential format) was taken against 5.2.2, and a
+  bump invalidates them until re-measured. Bump at a deliberate moment —
+  before Phase 6 mainnet testing, or before the first distributed build — and
+  re-run those probes as part of it, not as a drive-by during a UI phase.
 
 ## Blocking decisions (spec BUILD STATUS table)
 

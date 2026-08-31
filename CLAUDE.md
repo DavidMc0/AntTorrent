@@ -44,14 +44,37 @@ What that means now:
   (`utils/daemon-api.ts`, `stores/wallet.ts`, `stores/nodes.ts`, the wallet
   and shell components) rather than rewrite them. Read from it; never import
   from it, and never wire it into a build. `vitest` excludes it deliberately.
-- `stores/sidecars.ts` and the old `app.vue` sidecar wiring were **not**
-  carried over — Phase 3 rebuilds them against VueTorrent's root component.
+- `stores/sidecars.ts` and the old `app.vue` sidecar wiring were rebuilt in
+  Phase 3 against VueTorrent's root component; `src/stores/sidecars.ts` is
+  live and reports status only.
 - Rust work in `src-tauri/` came across unchanged and is still the keeper.
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b, 2c complete. **§5.0a re-parenting is complete and
-step 7 passed on all nine criteria (August 2026). Next: Phase 3.**
+Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, and **Phase 3 are all
+complete and verified** (August 2026). §5.0a step 7 passed on all nine
+identity-asserting criteria. **Next: Phase 4.**
+
+Phase 3 is fully closed: the Transfers page renders live sidecar data,
+progress updates in real time, and **adding a magnet by clicking through the
+UI was exercised by hand and succeeded** (2026-08-24 session) — the last
+outstanding acceptance item.
+
+### Phase 4 decisions already made — do not re-litigate
+
+- **Persistence: VueTorrent's `pinia-persistence-plugin`, writing to both
+  `backendStorage` and `localStorage`** — mirroring `src/stores/vuetorrent.ts`.
+  **Not** the Tauri store plugin, which §6's brief names but which is not
+  installed anywhere (no `tauri-plugin-store` in `Cargo.toml`, no
+  `@tauri-apps/plugin-store` in `package.json`, no `store:*` capability) and
+  would drag Rust changes into a frontend-only phase. Pin status is a property
+  of the torrent, not of the machine, so `backendStorage` is also the better
+  fit: it follows the qBittorrent instance.
+- **`autonomiService.ts` lives at `src/autonomi/autonomiService.ts`**, not
+  `src/services/`. It becomes a set of `invoke()` calls in Phase 6, and
+  `src/autonomi/` is the Tauri-bridge boundary; `src/services/` stays
+  qBittorrent territory. The store itself is `src/stores/useAutonomiStore.ts`,
+  registered in both the import and export blocks of `src/stores/index.ts`.
 
 **Sidecar startup lives in Rust's `setup()` hook, not the frontend.** Both
 `ensure_qbittorrent_running` and `ensure_daemon_running` are spawned there, so
@@ -112,6 +135,25 @@ independently and diverged after 0.2.9 — the current pair is **`ant-cli-v0.3.1
 date, never by assuming the numbers match. Bump the script pin and the
 `Cargo.toml` tag together, or neither.
 
+**`antnode` is NOT pinned and upgrades itself under you.** Our version pins
+cover the `ant` daemon and the `ant-core` crate only. The daemon silently
+upgrades supervised node binaries in place — observed 2026-08-27, when node2
+went **0.17.1 → 0.17.2** unprompted, rewriting `nodes/node-2/ant-node`,
+restarting the process under a new PID, and updating `node_registry.json`'s
+`version` field. It did this with `upgrade_channel:
+null`, so a null channel does **not** mean "no upgrades". Consequences:
+- **Never record a node's PID as its identity** in docs or code — it changes
+  without warning. Identify a node by `service_name` / `data_dir`, and read
+  live facts (version, PID, rewards address) from the ant data dir
+  (`%APPDATA%/ant`): `node_registry.json` and `daemon.pid`.
+- **Never trust a recorded uptime.** Any measurement that assumes a node has
+  run continuously since a noted date is invalid. §7.10's option B (on-chain
+  balance delta) is unaffected because the chain total is cumulative; anything
+  uptime-derived is not.
+- The shared `%APPDATA%/ant/bin/` can lag behind — it still held only 0.17.1
+  after the upgrade, because the new binary was written straight into the
+  node dir.
+
 **Verify a sidecar's version from the running process, never from
 `binaries/`.** Archive extraction preserves the original timestamps, so a
 freshly downloaded binary can carry an mtime older than the last build; cargo's
@@ -151,6 +193,60 @@ Dev platform is Windows 11. Windows is the POC target; Linux/macOS are post-POC.
 - **NSIS silent extraction:** `qbittorrent_<ver>_x64_setup.exe /S /D=<dir>` —
   `/D` last, unquoted, absolute. Do not use the PortableApps `.paf.exe` build.
 
+**A supervised node locks the build.** The daemon runs from
+`src-tauri/target/debug/ant.exe`, so while any node is supervised that file is
+held open, and since `tauri-build` 2.6.3 that breaks builds outright
+(`PermissionDenied … Access is denied`). **Before any `cargo` or
+`tauri build`/`tauri dev`: `ant node daemon stop`, build, then relaunch.**
+Nodes are decoupled from the daemon (`kill_on_drop(false)`), so they keep
+running and keep earning across the stop, and the next daemon adopts them from
+`node_registry.json`. Verified three times, most recently 2026-08-31.
+
+## Learnings from W@tch (Autonomi + x0x reference app)
+
+Source: `Autonomi_Apps_Reference_v5.md` (2026-08-31), analysing
+`github.com/aautonomicc/Watch-It` — the first shipped app running Autonomi
+content with an x0x mutability layer. Binding items only; the full assessment
+is in `docs/PROGRESS.md`.
+
+- ⛔ **`Client::connect` can return `Ok` with ZERO peers** when every bootstrap
+  dial fails (saorsa-core behaviour). Treat 0 peers as failure, explicitly.
+  **Our `autonomi_ops.rs` currently does not** — it computes `peer_count`, logs
+  it, and reports `Connected` regardless. Fix this in Phase 6.
+- ⛔ **`ant file upload` writes a *shrunk* (child) data map for files over
+  ~12 MiB, not the root**, and it must be expanded before use. This caused two
+  production bugs in W@tch, one of them *after payment had been taken*. Torrent
+  payloads are almost always over 12 MiB, so this is on our main path, not an
+  edge case. The window between "payment signed" and "upload finalised" is
+  where a bug costs real money — treat it as the highest-risk code in Phase 6.
+- ⛔ **A public upload stores its root data map as a plaintext chunk.** Public
+  means *discoverable by any node operator trawling chunks*, not merely
+  addressable. A private upload keeps the map local and the chunks are
+  unlinkable noise without it. `dir_upload_public` is our current pin path —
+  that is a deliberate choice to make, not a default to inherit.
+- ⛔ **Safety wall — applies with more force to a torrent client than to a media
+  player, and must be in the Phase 5 UI from the start, not retrofitted:**
+  "Upload" always means private, "Publish" always means public, and the UI never
+  uses one word where the other applies; public publishing is a **separate
+  door, never a toggle** on the private flow, and never a bulk action; per-item
+  rights attestation rather than a one-time global checkbox; a typed-confirmation
+  ceremony on first publish. Autonomi has no takedown and no moderation, because
+  there is no server — say so plainly in the UI.
+- **Licensing is over-determined, not in doubt.** `self_encryption` is GPL-3.0,
+  so statically linking the Autonomi client stack makes any distributed binary a
+  combined GPLv3 work — independently of the GPL-3.0 we already inherit from
+  VueTorrent. Ship the notices. This does **not** resolve the ant-ui grant (§9.7).
+- **Known-good ant-core pin elsewhere: 0.5.1, rev `81a0a24`** (payment/quote
+  fixes, merkle payment parity), reported as a drop-in with no source changes.
+  We are on `ant-core-v0.5.0`. A candidate bump **before** Phase 6, not during —
+  and `evmlib` must be re-checked against whatever it resolves.
+- **Sign the head, not the content.** On a content-addressed network the address
+  *is* the hash, so a signature over `(seq, address)` transitively covers the
+  content. W@tch dropped in-bundle signature members for this reason.
+- ⚠ **The reference doc's Windows section still says "VueTorrent is Nuxt 3".
+  It is wrong** — VueTorrent is Vite + Vue 3, settled in §5.0a. Ignore that line
+  wherever it appears; do not act on it.
+
 ## Certificate handling — do not deviate
 
 The pin certificate is ALWAYS uploaded as a separate standalone chunk AFTER the
@@ -189,7 +285,20 @@ Autonomi SDK, Vue 3, Vuetify 3, WalletConnect AppKit (reown-com/appkit).
 
 ## Testing
 
-All Phase 6–9 testing runs against **Autonomi mainnet** with real ANT. The alpha
-test network was retired; there is no free environment. Test artifacts are tiny
-(beacons 37–49 bytes, certificates a few hundred), so keep a small ANT balance
-and always keep the cost-estimate call in the loop so no test upload is unbounded.
+**Develop on a local devnet; accept on mainnet.** (Amended 2026-08-31 — the
+earlier "mainnet only, there is no free environment" rule conflated the retired
+alpha testnet with the absence of any free option. See §9.2 of the spec.)
+
+- **Local devnet is the Phase 6 development loop.** The ant-core payment path
+  (quoting, Merkle batching, upload finalize) gets its first exercise there, not
+  on first contact with real money. The plumbing already exists here:
+  `load_devnet_manifest` in `src-tauri/src/lib.rs`, loopback-QUIC handling in
+  `autonomi_ops.rs`, devnet overrides in `src/stores/autonomiSettings.ts` and
+  `src/autonomi/wallet-config.ts`. Upstream entry point is `ant dev start
+  --ant-node-dir ../ant-node`, from the **`ant-dev` package in `ant-sdk`** —
+  *not* the direct-network `ant` CLI. Two different tools share the name `ant`.
+  Devnet manifest field shapes are volatile upstream; fetch the live reference.
+- **Mainnet remains the acceptance environment.** Nothing is signed off on
+  devnet alone. Test artifacts are tiny (beacons 37–49 bytes, certificates a few
+  hundred), so keep a small ANT balance and always keep the cost-estimate call
+  in the loop so no test upload is unbounded.
