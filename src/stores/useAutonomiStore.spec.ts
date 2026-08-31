@@ -1,0 +1,75 @@
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
+import { useTorrentStore } from './torrents'
+import { useAutonomiStore } from './useAutonomiStore'
+
+function torrent(hash: string, progress: number) {
+  return { hash, progress, name: hash, state: 'stalledUP', category: '', tags: [], tracker: '' } as any
+}
+
+describe('useAutonomiStore', () => {
+  beforeEach(() => setActivePinia(createPinia()))
+
+  it('represents completed torrents as unpinned, ignoring incomplete ones', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1), torrent('bbb', 0.5)]
+    await nextTick()
+
+    expect(autonomi.getPin('aaa').status).toBe('unpinned')
+    expect('bbb' in autonomi.pins).toBe(false)
+    expect(autonomi.getPin('bbb').status).toBe('unpinned')
+  })
+
+  it('records a successful pin and counts it', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1)]
+    await nextTick()
+
+    autonomi.markUploading('aaa')
+    expect(autonomi.getPin('aaa').status).toBe('uploading')
+
+    autonomi.markPinned('aaa', 'deadbeef', 0.05)
+    expect(autonomi.pinnedCount).toBe(1)
+    expect(autonomi.getPin('aaa').address).toBe('deadbeef')
+    expect(autonomi.getPin('aaa').cost).toBe(0.05)
+    expect(autonomi.getPin('aaa').uploadedAt).toBeInstanceOf(Date)
+  })
+
+  it('does not overwrite an existing pin when torrents re-sync', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1)]
+    await nextTick()
+    autonomi.markPinned('aaa', 'deadbeef')
+
+    torrents.torrents = [torrent('aaa', 1), torrent('ccc', 1)]
+    await nextTick()
+
+    expect(autonomi.getPin('aaa').status).toBe('pinned')
+    expect(autonomi.getPin('ccc').status).toBe('unpinned')
+  })
+
+  it('promotes a stale uploading entry to interrupted on first sync', async () => {
+    const autonomi = useAutonomiStore()
+    autonomi.pins['aaa'] = { status: 'uploading' }
+
+    autonomi.syncFromTorrents()
+    expect(autonomi.getPin('aaa').status).toBe('interrupted')
+  })
+
+  it('keeps entries for torrents removed from qBittorrent', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1)]
+    await nextTick()
+    autonomi.markPinned('aaa', 'deadbeef')
+
+    torrents.torrents = []
+    await nextTick()
+
+    expect(autonomi.getPin('aaa').address).toBe('deadbeef')
+  })
+})

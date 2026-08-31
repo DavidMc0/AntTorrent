@@ -8,8 +8,8 @@ where the two disagree, the spec wins and this file is stale.
 
 ## Where we are
 
-**Phases 1, 1.5, 2a, 2b, 2c, §5.0a re-parenting, and Phase 3 are all complete
-and verified. Next: Phase 4.**
+**Phases 1, 1.5, 2a, 2b, 2c, §5.0a re-parenting, Phase 3 and Phase 4 are all
+complete and verified. Next: Phase 5 (Autonomi UI layer).**
 
 The tree is **VueTorrent v2.9.0** (Vite + Vue 3 + Vuetify 3) with ant-ui's
 `src-tauri/` on top, re-parented **in place** — Phase 1–2c history, `origin`
@@ -18,7 +18,7 @@ configured for deliberate upstream merges. The UI is upstream VueTorrent
 (252 files under `src/`); only 11 files there are ours, and most are not UI.
 
 Verified green: `vue-tsc` · `npm run build` → `vuetorrent/public` ·
-`npm test` 11 files / 54 tests · `cargo check` · §5.0a step 7 on all nine
+`npm test` **12 files / 59 tests** · `cargo check` · §5.0a step 7 on all nine
 identity-asserting criteria · Phase 3 live in the running app.
 
 **Phase 3 acceptance is fully closed.** Alongside the live transfer data and
@@ -64,10 +64,16 @@ Documentation and environment only — no code changed.
    `stores/sidecars.ts` had not been carried over.
 6. **Checked qBittorrent releases**: latest is `release-5.2.3` (2026-07-06),
    one patch ahead of our pinned 5.2.2. Deliberately not bumped — see below.
+7. **Reviewed `Autonomi_Apps_Reference_v5.md`** (W@tch — the first shipped app
+   combining Autonomi and x0x). Binding items are in CLAUDE.md; three that
+   touch settled rules are parked below for a decision.
+8. **Amended the testing policy** (§9.2): local devnet is now the Phase 6
+   development loop, mainnet stays the acceptance environment.
+9. **Built Phase 4** — see below.
 
-## Next session — Phase 4
+## Phase 4 brief as issued (historical — see the delivery section below)
 
-Phase 4 is the Autonomi Pinia store and a **stub** service. No real uploads, no
+Phase 4 was the Autonomi Pinia store and a **stub** service. No real uploads, no
 wallet, no Rust changes expected. Suggested opening prompt:
 
 > Read CLAUDE.md and docs/PROGRESS.md, then start Phase 4 as briefed in
@@ -102,6 +108,67 @@ them as fact:
   territory. The store stays at `src/stores/useAutonomiStore.ts` per
   VueTorrent convention, registered in both blocks of `src/stores/index.ts`.
 - **`legacy/ant-ui/` is reference only.** Read from it; never import it.
+
+## Phase 4 — COMPLETE (2026-08-31)
+
+Three files, frontend only, no Rust changes, no network calls.
+
+- **`src/stores/useAutonomiStore.ts`** — setup-style Pinia store mapping
+  torrent hashes to `{ status, address?, cost?, uploadedAt? }` where status is
+  `unpinned | uploading | pinned | interrupted`. Completed torrents
+  (`progress >= 1`) are auto-represented as `unpinned` on first sight via a
+  watcher on the torrents store. Actions `markUploading` / `markPinned` /
+  `markInterrupted` / `syncFromTorrents`; getters `getPin`, `isPinned`,
+  `pinnedCount`. Persisted to `localStorage` + `backendStorage` under key
+  `autonomiPins`.
+- **`src/autonomi/autonomiService.ts`** — stubs only. `uploadPath()` returns a
+  64-hex address after 2 s; `getQuote()` returns `0.05` after 500 ms. Phase 6
+  replaces the bodies with `invoke()` calls and keeps the signatures.
+- **`src/stores/index.ts`** — registered in both the import and export blocks.
+
+**Verified:** `vue-tsc` clean · `npm test` 12 files / 59 tests · `npm run
+build` → `vuetorrent/public`. **Not verified at runtime** — there is no UI
+until Phase 5, so there is nothing to observe in the app.
+
+### Three decisions baked into the store, with reasons
+
+1. **Restart reconciliation is keyed on a non-persisted `sessionUploads` set,
+   not a run-once flag.** The first implementation used a flag consumed on the
+   first sync and **was wrong** — the watcher runs `immediate: true` at store
+   creation while persistence rehydrates *asynchronously* (`backendStorage` is
+   an HTTP round-trip), so the one-shot always burned on an empty store and
+   never saw the rehydrated entries. A torrent stranded mid-upload would have
+   read `uploading` for ever. The current form asks "did *this* session start
+   this upload?", which is ordering-independent. **Do not simplify it back.**
+2. **Entries are never removed** when a torrent leaves qBittorrent. An
+   Autonomi upload is permanent; discarding the record would lose the only
+   pointer to content the user has already paid for.
+3. **`uploadedAt` is revived through a custom `deserialize`.** JSON has no
+   Date and the plugin defaults to bare `JSON.parse`, so without it Phase 5
+   would receive a string and any date formatting would break.
+
+### Beyond the brief, drop it if unwanted
+
+`src/stores/useAutonomiStore.spec.ts` (5 tests). The brief did not ask for
+tests and the repo has no store-test precedent — but this is what caught
+defect 1 above, and it guards the invariant. Kept deliberately; safe to delete.
+
+## Next session — Phase 5 (Autonomi UI layer)
+
+Briefed in §6 of the spec. All six elements use the Phase 4 store and stubs:
+the Autonomi column on the transfers table (rightmost, `AutonomiBadge.vue`),
+sidebar Pinned / Not-pinned filters, `WalletButton` (ported from ant-ui, mock
+state is fine this phase), `PinConfirmDialog.vue` calling
+`autonomiService.uploadPath()`, `AutonomiDetailTab` for pinned torrents, and
+the pinned count in the status bar.
+
+**Design the safety wall in from the start — do not retrofit it.** See the
+W@tch section in CLAUDE.md: "Upload" always means private and "Publish" always
+means public with the UI never substituting one for the other; public
+publishing is a separate door, never a toggle and never a bulk action;
+per-item rights attestation rather than a global checkbox; a typed-confirmation
+ceremony on first publish. This matters more for a torrent client than for the
+media player it was learned from.
 
 ## W@tch review (2026-08-31) — open items for the owner
 

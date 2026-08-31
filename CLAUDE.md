@@ -51,16 +51,16 @@ What that means now:
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, and **Phase 3 are all
-complete and verified** (August 2026). §5.0a step 7 passed on all nine
-identity-asserting criteria. **Next: Phase 4.**
+Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, **Phase 3 and Phase 4 are
+all complete and verified** (August 2026). §5.0a step 7 passed on all nine
+identity-asserting criteria. **Next: Phase 5 (Autonomi UI layer).**
 
 Phase 3 is fully closed: the Transfers page renders live sidecar data,
 progress updates in real time, and **adding a magnet by clicking through the
 UI was exercised by hand and succeeded** (2026-08-24 session) — the last
 outstanding acceptance item.
 
-### Phase 4 decisions already made — do not re-litigate
+### Phase 4 decisions — settled, and now shipped
 
 - **Persistence: VueTorrent's `pinia-persistence-plugin`, writing to both
   `backendStorage` and `localStorage`** — mirroring `src/stores/vuetorrent.ts`.
@@ -70,6 +70,11 @@ outstanding acceptance item.
   would drag Rust changes into a frontend-only phase. Pin status is a property
   of the torrent, not of the machine, so `backendStorage` is also the better
   fit: it follows the qBittorrent instance.
+- **The restart reconciliation in `useAutonomiStore` must stay keyed on the
+  non-persisted `sessionUploads` set.** A run-once flag looks equivalent and is
+  not: the watcher runs `immediate: true` at store creation while persistence
+  rehydrates asynchronously, so the flag burns before the persisted entries
+  arrive and a stranded upload reads `uploading` for ever. Do not "simplify".
 - **`autonomiService.ts` lives at `src/autonomi/autonomiService.ts`**, not
   `src/services/`. It becomes a set of `invoke()` calls in Phase 6, and
   `src/autonomi/` is the Tauri-bridge boundary; `src/services/` stays
