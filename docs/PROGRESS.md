@@ -328,9 +328,15 @@ payments** because that beacon already exists from Phase 1.5. Preparing took
 
 ### What is left in Phase 6
 
-1. **Exercise pay → store on a local devnet.** Needs Anvil (Foundry), which is
-   not installed on this machine, and a devnet (`ant dev start`, from the
-   `ant-dev` package in `ant-sdk`). Nothing about the payment path has run yet.
+1. **Exercise pay → store on a local devnet.** Tooling installed and verified
+   2026-09-27: Anvil (Foundry v1.8.3, checksum-verified, in
+   `%USERPROFILE%\.foundry\bin`, added to the user PATH) and `ant-devnet`
+   0.20.0 (`cargo install ant-node --version =0.20.0 --bin ant-devnet
+   --locked`). `scripts/devnet.ps1 start` brought up 5 nodes + Anvil and wrote a
+   manifest whose shape matches `load_devnet_manifest`; `stop` removed it.
+   The app has **not** yet been run against it — nothing about the payment
+   path has executed yet. Next: `devnet.ps1 start`, `tauri dev`, publish a
+   test torrent, `devnet.ps1 stop`.
 2. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
    phone and a small ANT balance: publish a small single-file and a small
    folder torrent, confirm the beacon exists (`ant chunk get <beacon>`), and

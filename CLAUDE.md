@@ -313,10 +313,17 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   on first contact with real money. The plumbing already exists here:
   `load_devnet_manifest` in `src-tauri/src/lib.rs`, loopback-QUIC handling in
   `autonomi_ops.rs`, devnet overrides in `src/stores/autonomiSettings.ts` and
-  `src/autonomi/wallet-config.ts`. Upstream entry point is `ant dev start
-  --ant-node-dir ../ant-node`, from the **`ant-dev` package in `ant-sdk`** —
-  *not* the direct-network `ant` CLI. Two different tools share the name `ant`.
-  Devnet manifest field shapes are volatile upstream; fetch the live reference.
+  `src/autonomi/wallet-config.ts`.
+  **Run it with `.\scripts\devnet.ps1 start|status|stop`.** It launches
+  `ant-devnet` (installed with `cargo install ant-node --version =0.20.0 --bin
+  ant-devnet --locked`; ant-node 0.20 is what ant-core 0.10 depends on — bump
+  them together) with Anvil from `%USERPROFILE%\.foundry\bin` (Foundry
+  v1.8.3). ant-sdk's `ant dev start` is only a Python wrapper around the same
+  binary plus an SDK gateway we do not need.
+  **Always `stop` when done:** the app switches itself to devnet whenever
+  `%APPDATA%\ant\devnet-manifest.json` exists, and `stop` is what deletes it.
+  On devnet the manifest's funded key signs *through the external-signer
+  path*, so devnet exercises the same payment code as mainnet.
 - **Mainnet remains the acceptance environment.** Nothing is signed off on
   devnet alone. Test artifacts are tiny (beacons 37–49 bytes, certificates a few
   hundred), so keep a small ANT balance and always keep the cost-estimate call
