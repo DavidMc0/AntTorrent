@@ -1,4 +1,4 @@
-import { publishPath } from '@/autonomi/autonomiService'
+import { completePublish, PublishQuote } from '@/autonomi/autonomiService'
 import { backendStorage } from '@/services/backend'
 import { Torrent } from '@/types/vuetorrent'
 import { defineStore } from 'pinia'
@@ -124,13 +124,11 @@ export const useAutonomiStore = defineStore(
      *
      * Rejects if the publish fails, after marking it `interrupted`.
      */
-    async function publish(hash: string, path: string): Promise<string> {
+    async function publish(hash: string, quote: PublishQuote): Promise<string> {
       markUploading(hash)
       try {
-        const address = await publishPath(path)
-        // Phase 6: record the cost actually paid. A quote is only an estimate,
-        // so it is deliberately not written here as if it were.
-        markPinned(hash, address)
+        const { address, costAnt } = await completePublish(quote)
+        markPinned(hash, address, costAnt)
         return address
       } catch (error) {
         markInterrupted(hash)

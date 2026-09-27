@@ -4,6 +4,23 @@ import paymentVaultAbi from './abi/IPaymentVault.json'
 import paymentTokenAbi from './abi/PaymentToken.json'
 import { decodeEventLog, formatEther } from 'viem'
 
+/**
+ * Optional direct-key signer for devnet runs. ant-ui supplied this through a
+ * Nuxt auto-import that never came across in the port, which left every call
+ * site below throwing `ReferenceError` at runtime. AntTorrent's devnet path
+ * publishes from Rust (`wallet_publish`), so nothing sets it today; it stays
+ * as an explicit hook rather than a silent global.
+ */
+let devnetAccount: { address: `0x${string}` } | null = null
+
+export function setDevnetAccount(account: { address: `0x${string}` } | null) {
+  devnetAccount = account
+}
+
+function getDevnetAccount() {
+  return devnetAccount
+}
+
 const MAX_PAYMENTS_PER_BATCH = 256
 
 // Arbitrum produces blocks every ~250ms; viem's default 4s polling is tuned
@@ -48,8 +65,8 @@ function receiptGasCost(receipt: any): bigint {
  * Get the account for signing transactions.
  */
 function getSignerAccount(wagmiConfig: any): `0x${string}` {
-  const devnetAccount = getDevnetAccount?.()
-  if (devnetAccount) return devnetAccount.address
+  const devnet = getDevnetAccount()
+  if (devnet) return devnet.address
 
   const account = getAccount(wagmiConfig)
   if (!account.address) throw new Error('Wallet not connected')
@@ -64,7 +81,7 @@ function getSignerAccount(wagmiConfig: any): `0x${string}` {
  * path we skip — that wallet always sits on the manifest's chain.
  */
 async function ensureActiveChain(wagmiConfig: any): Promise<void> {
-  if (getDevnetAccount?.()) return
+  if (getDevnetAccount()) return
   const target = getActiveChainId()
   const account = getAccount(wagmiConfig)
   if (account.chainId === target) return
@@ -75,28 +92,22 @@ async function ensureActiveChain(wagmiConfig: any): Promise<void> {
  * Build the account option for writeContract.
  */
 function accountOpt(): { account: any } | {} {
-  const devnetAccount = getDevnetAccount?.()
-  return devnetAccount ? { account: devnetAccount } : {}
+  const account = getDevnetAccount()
+  return account ? { account } : {}
 }
 
 /**
  * Pay for store quotes via the PaymentVault contract (wave-batch path).
  * Handles ERC20 approval and batching (max 256 per tx).
  */
-export async function payForQuotes(
-  wagmiConfig: any,
-  payments: RawPayment[],
-): Promise<PaymentResult> {
+export async function payForQuotes(wagmiConfig: any, payments: RawPayment[]): Promise<PaymentResult> {
   if (payments.length === 0) {
     return { txHashMap: {}, totalPaid: 0n, gasSpent: 0n }
   }
 
   await ensureActiveChain(wagmiConfig)
 
-  const totalAmount = payments.reduce(
-    (sum, [, , amount]) => sum + BigInt(amount),
-    0n,
-  )
+  const totalAmount = payments.reduce((sum, [, , amount]) => sum + BigInt(amount), 0n)
 
   let gasSpent = await ensureAllowance(wagmiConfig, totalAmount)
 
@@ -104,11 +115,7 @@ export async function payForQuotes(
   for (let i = 0; i < payments.length; i += MAX_PAYMENTS_PER_BATCH) {
     const batch = payments.slice(i, i + MAX_PAYMENTS_PER_BATCH)
 
-    const input = batch.map(([quoteHash, rewardsAddress, amount]) => [
-      rewardsAddress,
-      amount,
-      quoteHash,
-    ])
+    const input = batch.map(([quoteHash, rewardsAddress, amount]) => [rewardsAddress, amount, quoteHash])
 
     const hash = await writeContract(wagmiConfig, {
       abi: paymentVaultAbi,
@@ -124,13 +131,13 @@ export async function payForQuotes(
       // tip-prioritize). Ceiling cost: ~1 gwei × ~150k gas ≈ 0.00015 ETH.
       maxFeePerGas: 1_000_000_000n,
       maxPriorityFeePerGas: 100_000_000n,
-      ...accountOpt(),
+      ...accountOpt()
     })
 
     const receipt = await waitForTransactionReceipt(wagmiConfig, {
       hash,
       chainId: getActiveChainId(),
-      pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+      pollingInterval: RECEIPT_POLL_INTERVAL_MS
     })
     gasSpent += receiptGasCost(receipt)
 
@@ -146,20 +153,15 @@ export async function payForQuotes(
  * Pay for merkle tree via the PaymentVault contract (merkle path).
  * Single transaction for all chunks — lower gas for large uploads.
  */
-export async function payForMerkleTree(
-  wagmiConfig: any,
-  depth: number,
-  poolCommitments: SerializedPoolCommitment[],
-  merkleTimestamp: bigint,
-): Promise<MerklePaymentResult> {
+export async function payForMerkleTree(wagmiConfig: any, depth: number, poolCommitments: SerializedPoolCommitment[], merkleTimestamp: bigint): Promise<MerklePaymentResult> {
   await ensureActiveChain(wagmiConfig)
 
   const commitments = poolCommitments.map(pc => ({
     poolHash: pc.pool_hash as `0x${string}`,
     candidates: pc.candidates.map(c => ({
       rewardsAddress: c.rewards_address as `0x${string}`,
-      amount: BigInt(c.amount),
-    })),
+      amount: BigInt(c.amount)
+    }))
   }))
 
   const maxPoolCost = commitments.reduce((max, pc) => {
@@ -178,13 +180,13 @@ export async function payForMerkleTree(
     // V2-231: override BOTH fees so EIP-1559's maxFee >= maxPriority holds.
     maxFeePerGas: 1_000_000_000n,
     maxPriorityFeePerGas: 100_000_000n,
-    ...accountOpt(),
+    ...accountOpt()
   })
 
   const receipt = await waitForTransactionReceipt(wagmiConfig, {
     hash,
     chainId: getActiveChainId(),
-    pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+    pollingInterval: RECEIPT_POLL_INTERVAL_MS
   })
   gasSpent += receiptGasCost(receipt)
 
@@ -194,14 +196,14 @@ export async function payForMerkleTree(
       const decoded = decodeEventLog({
         abi: paymentVaultAbi,
         data: log.data,
-        topics: log.topics,
+        topics: log.topics
       })
       if (decoded.eventName === 'MerklePaymentMade') {
         const args = decoded.args as unknown as { winnerPoolHash: string; totalAmount: bigint }
         return {
           winnerPoolHash: args.winnerPoolHash,
           totalPaid: args.totalAmount,
-          gasSpent,
+          gasSpent
         }
       }
     } catch {
@@ -224,7 +226,7 @@ async function ensureAllowance(wagmiConfig: any, needed: bigint): Promise<bigint
     address: getTokenAddress(),
     functionName: 'allowance',
     args: [ownerAddress, getVaultAddress()],
-    chainId: getActiveChainId(),
+    chainId: getActiveChainId()
   })) as bigint
 
   if (currentAllowance >= needed) return 0n
@@ -238,13 +240,13 @@ async function ensureAllowance(wagmiConfig: any, needed: bigint): Promise<bigint
     // V2-231: override BOTH fees so EIP-1559's maxFee >= maxPriority holds.
     maxFeePerGas: 1_000_000_000n,
     maxPriorityFeePerGas: 100_000_000n,
-    ...accountOpt(),
+    ...accountOpt()
   })
 
   const receipt = await waitForTransactionReceipt(wagmiConfig, {
     hash,
     chainId: getActiveChainId(),
-    pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+    pollingInterval: RECEIPT_POLL_INTERVAL_MS
   })
   return receiptGasCost(receipt)
 }

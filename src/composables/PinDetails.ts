@@ -1,32 +1,38 @@
-import { getQuote } from '@/autonomi/autonomiService'
+import { cancelPublish, preparePublish, PublishQuote } from '@/autonomi/autonomiService'
 import qbit from '@/services/qbit'
+import { useAutonomiNetworkStore } from '@/stores/autonomiNetwork'
 import { useTorrentStore } from '@/stores/torrents'
 import { useWalletStore } from '@/stores/wallet'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 /**
- * What the Upload and Publish dialogs both show before asking for
- * confirmation: the torrent, whether it is a file or a folder, its file count,
- * and a live cost estimate checked against the wallet balance.
+ * What the Publish dialog shows before asking for confirmation: the torrent,
+ * whether it is a file or a folder, its file count, and a live quote checked
+ * against the wallet balance.
  *
- * The quote is fetched only once a wallet is connected, and refetched if the
- * wallet reconnects — so the §3.5 "connect first, then the flow resumes"
- * behaviour falls out of the watcher rather than needing its own step.
+ * The quote is a *prepared* publish (see `autonomiService.preparePublish`):
+ * Rust has already encrypted and quoted the content. It is prepared only once
+ * both a wallet and the Autonomi network are available, and re-prepared if
+ * either comes back — so §3.5's "connect first, then the flow resumes" falls
+ * out of the watcher. Call `release()` if the dialog closes without paying.
  */
 export function usePinDetails(hash: string) {
   const torrentStore = useTorrentStore()
   const walletStore = useWalletStore()
+  const networkStore = useAutonomiNetworkStore()
 
   const torrent = computed(() => torrentStore.getTorrentByHash(hash))
 
   const fileCount = ref<number | null>(null)
   const isFolder = ref(false)
 
-  const quote = ref<number | null>(null)
+  const quote = shallowRef<PublishQuote | null>(null)
   const isQuoting = ref(false)
-  const quoteFailed = ref(false)
+  const quoteError = ref<string | null>(null)
+  /** Kept for the template's retry affordance. */
+  const quoteFailed = computed(() => quoteError.value !== null)
 
-  const insufficientBalance = computed(() => quote.value !== null && walletStore.antBalance !== null && quote.value > walletStore.antBalance)
+  const insufficientBalance = computed(() => quote.value !== null && walletStore.antBalance !== null && quote.value.costAnt > walletStore.antBalance)
 
   async function fetchFiles() {
     try {
@@ -41,27 +47,41 @@ export function usePinDetails(hash: string) {
   }
 
   async function fetchQuote() {
-    if (!torrent.value) return
+    if (!torrent.value || isQuoting.value) return
+    await release()
     isQuoting.value = true
-    quoteFailed.value = false
-    quote.value = null
+    quoteError.value = null
     try {
-      quote.value = await getQuote(torrent.value.content_path)
-    } catch {
-      quoteFailed.value = true
+      quote.value = await preparePublish(torrent.value)
+    } catch (error) {
+      quoteError.value = error instanceof Error ? error.message : String(error)
     } finally {
       isQuoting.value = false
     }
   }
 
+  /** Free a prepared publish that will not be paid for. */
+  async function release() {
+    const prepared = quote.value
+    quote.value = null
+    if (prepared) await cancelPublish(prepared).catch(() => {})
+  }
+
+  /** Hand the quote over to be paid; after this, `release()` leaves it alone. */
+  function take(): PublishQuote | null {
+    const prepared = quote.value
+    quote.value = null
+    return prepared
+  }
+
   fetchFiles()
   watch(
-    () => walletStore.isConnected,
-    connected => {
-      if (connected) fetchQuote()
+    () => walletStore.isConnected && networkStore.isConnected,
+    ready => {
+      if (ready) fetchQuote()
     },
     { immediate: true }
   )
 
-  return { torrent, fileCount, isFolder, quote, isQuoting, quoteFailed, insufficientBalance, fetchQuote }
+  return { torrent, fileCount, isFolder, quote, isQuoting, quoteError, quoteFailed, insufficientBalance, fetchQuote, release, take }
 }

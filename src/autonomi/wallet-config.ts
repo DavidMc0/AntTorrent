@@ -1,7 +1,10 @@
 import { arbitrum } from '@reown/appkit/networks'
 import { useAutonomiSettingsStore } from '@/stores/autonomiSettings'
 
-// Project ID from cloud.reown.com (shared with project-dave)
+// Project ID from cloud.reown.com. This one is ant-ui's (WithAutonomi's,
+// "shared with project-dave"), carried over in the port. AntTorrent must
+// register its own at cloud.reown.com before any distributed build — see the
+// loose ends in docs/PROGRESS.md.
 export const WALLETCONNECT_PROJECT_ID = 'c57e0bb001a4dc96b54b9ced656a3cb8'
 
 // Mainnet defaults
@@ -13,17 +16,22 @@ export const PAYMENT_VAULT_ADDRESS = '0x9A3EcAc693b699Fc0B2B6A50B5549e50c2320A26
 // who hold their stable balance there. 6 decimals.
 export const USDC_ADDRESSES: Record<number, `0x${string}`> = {
   42161: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', // Arbitrum One
-  421614: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d', // Arbitrum Sepolia
+  421614: '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d' // Arbitrum Sepolia
 }
 export const USDC_DECIMALS = 6
 
 export const SUPPORTED_CHAIN = arbitrum
 
+/**
+ * What the phone wallet shows when asked to connect or pay. It must name
+ * AntTorrent: ant-ui's values here presented this app as "Autonomi —
+ * Autonomi Node Manager" on autonomi.com, i.e. as another organisation.
+ */
 export const APPKIT_METADATA = {
-  name: 'Autonomi',
-  description: 'Autonomi Node Manager',
-  url: 'https://autonomi.com',
-  icons: ['https://autonomi.com/favicon.ico'],
+  name: 'AntTorrent',
+  description: 'BitTorrent client that publishes torrents to Autonomi',
+  url: 'https://github.com/DavidMc0/AntTorrent',
+  icons: []
 }
 
 /** Token address — devnet override when active, mainnet otherwise. */

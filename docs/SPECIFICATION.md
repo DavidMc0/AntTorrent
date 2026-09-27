@@ -19,13 +19,14 @@
 > **ant-core / daemon alignment** — COMPLETE, on the current release: crate `ant-core-v0.5.0`, binary `ant-cli-v0.3.1` (the numbers differ — pair by release date). Verified at runtime against mainnet with the correct daemon running. See the resolved block in §6.
 > **§5.0a repository re-parenting** — COMPLETE, August 2026. Base repo is now VueTorrent v2.9.0 with `src-tauri/` on top, re-parented in place so the Phase 1–2c history survives. **Step 7 re-verification PASSED on all nine identity-asserting criteria** — see the resolved blocks in §5.0a, including the sidecar-startup ownership change it forced.
 > **Phases 3, 4 and 5** — COMPLETE (Aug–Sep 2026). Phase 5's UI runs end-to-end on stub data; see `docs/PROGRESS.md`.
-> **NEXT ACTION:** **Phase 6** (live Autonomi backend). Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
+> **Phase 6** — IN PROGRESS (2026-09-27): backend and frontend built on ant-core 0.10.0; a publish has been prepared and quoted against mainnet; the pay-and-store path has not yet run. See `docs/PROGRESS.md`.
+> **NEXT ACTION:** finish **Phase 6** — exercise payment on a local devnet, then accept on mainnet. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
 >
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
 > | Decision | §  | Needed before |
 > |---|---|---|
 > | Earnings data source — **metrics port ELIMINATED** (compiled out of ant-node 0.17.1); now B (on-chain delta, aggregate only) vs C (node's local `paid_list.mdb`, per-node but undocumented) | §7.10 | Phase 7 briefing |
-> | Does the beacon really share the content upload's payment batch? | §4.4 | Phase 6 UX copy |
+> | ~~Does the beacon really share the content upload's payment batch?~~ — RESOLVED 2026-09-27: separate quote; same tx for wave-batch, extra tx for Merkle (see §4.4) | §4.4 | ~~Phase 6 UX copy~~ |
 > | ~~18080 migration path~~ — RESOLVED, no migration needed (see §6) | §6 | ~~Phase 2c~~ |
 > | ~~AntTorrent can adopt and then kill the user's own qBittorrent~~ — RESOLVED, ownership proven before adoption (see §6) | §6 | ~~Phase 2c~~ |
 > | Typed `node_ops.rs` commands, or keep ant-ui's generic `daemon_request` proxy? | §7.7 | Phase 7 |
@@ -273,6 +274,8 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 | Points to a file | client.file_upload(path, PublicAccess) | Single Autonomi content address for the file |
 | Points to a folder | client.dir_upload_public(path) | Single Autonomi content address for the entire directory tree, preserving all names and structure |
 
+> ℹ **Corrected (2026-09-27).** `dir_upload_public` and `file_upload(path, PublicAccess)` are Autonomi 1.0 APIs; ant-core 0.10 uploads **single files only**. AntTorrent publishes a folder by packing it into a **deterministic, uncompressed tar** (sorted entries, fixed mode/mtime/uid/gid, rooted at the folder's own name) and publishing that file with `Visibility::Public` — owner decision. The same folder always yields the same bytes and therefore the same address. Retrieval gives back the tar, which extracts to the original structure; §4.3 verification runs on the extracted files. Implemented in `src-tauri/src/publish_ops.rs`.
+
 In both cases, exactly one Autonomi address is stored per torrent. The user always sees one address, regardless of whether it represents a file or a thousand files.
 
 ### 4.2 The pin certificate
@@ -331,7 +334,7 @@ Alongside the main upload, AntTorrent writes a second tiny artifact: the infohas
 | Content | infohash_bytes (20 bytes for v1 / 32 bytes for v2) + UTF-8 bytes of 'ANTTORRENT_PIN_v1' |
 | Total size | 37 bytes (v1 infohash) or 49 bytes (v2 infohash) |
 | Upload method | client.chunk_put(beacon_bytes) — a raw single-chunk PUT, not self-encrypted |
-| Payment | Included in the same Merkle payment batch as the main upload. No separate EVM transaction. |
+| Payment | **Corrected 2026-09-27 — see the resolved block in §4.4.** Quoted separately; shares the content's `payForQuotes` transaction for wave-batch publishes, needs one extra transaction for Merkle publishes. |
 | Address derivation | Deterministic: address = autonomi_chunk_address(infohash_bytes + marker_bytes). Any client can compute this locally without uploading anything. |
 
 The beacon's purpose is fast existence checking. Given any .torrent file or magnet link, any AntTorrent client can:
@@ -369,7 +372,9 @@ The main content and beacon blob are covered by a single EVM payment interaction
 - The beacon blob is a single raw chunk appended to the same upload batch. At 37–49 bytes it produces exactly one chunk, added to the Merkle tree at negligible cost.
 - The user sees one cost estimate covering all artifacts. The beacon is an invisible implementation detail; the certificate entails the additional wallet confirmations described above.
 
-> ⚠ **Open question (v1.1) — the beacon may not actually share the content upload's payment batch.** This section, and §3.5 step 8, both assume the beacon chunk rides along in the same Merkle batch as the content and therefore costs one EVM approval between them. That assumption has not been verified against ant-core and looks doubtful: `dir_upload_public` / `file_upload` take a path, and there is no documented call that commits a directory upload *and* an arbitrary raw `chunk_put` under a single payment. Phase 6's own brief hedges by saying "implement this as a direct `chunk_put`" — which is a second operation, and for uploads below the Merkle threshold plausibly a second transaction. **Confirm against ant-core before writing any pin-flow cost or approval copy.** If the beacon does settle separately, the worst case is four wallet confirmations per pin (content → beacon → certificate signature → certificate chunk), not the three §4.4 currently describes, and the UX copy in §3.5 and §4.6 must be written to that number. If ant-core does expose a way to combine them — an explicit batch or quote-merging API — record it here and keep the three-confirmation flow.
+> ℹ **Resolved (2026-09-27, from the ant-core 0.10 API).** ant-core has **no public way to add an arbitrary chunk to a file's payment batch** — the public DataMap is bundled internally (`spill.push`), but nothing else can be. The beacon is therefore quoted on its own with `Client::prepare_chunk_payment` and paid through the external signer like any wave-batch quote. In practice: for a **wave-batch** publish (fewer than 64 chunks, ≲16 MB) the beacon's quotes are paid in the **same** `payForQuotes` call as the content — one approval; for a **Merkle** publish the content needs one `payForMerkleTree` per ~1 GiB batch plus one `payForQuotes` for the beacon. A token-allowance approval may precede either. The confirm dialog therefore says the wallet "may ask you to confirm more than once" and never promises a number. The beacon is stored only after the content finalises. Verified 2026-09-27: a mainnet prepare of a folder whose beacon already existed returned zero beacon payments (`prepare_chunk_payment` → `None`).
+>
+> ~~⚠ **Open question (v1.1) — the beacon may not actually share the content upload's payment batch.**~~ This section, and §3.5 step 8, both assume the beacon chunk rides along in the same Merkle batch as the content and therefore costs one EVM approval between them. That assumption has not been verified against ant-core and looks doubtful: `dir_upload_public` / `file_upload` take a path, and there is no documented call that commits a directory upload *and* an arbitrary raw `chunk_put` under a single payment. Phase 6's own brief hedges by saying "implement this as a direct `chunk_put`" — which is a second operation, and for uploads below the Merkle threshold plausibly a second transaction. **Confirm against ant-core before writing any pin-flow cost or approval copy.** If the beacon does settle separately, the worst case is four wallet confirmations per pin (content → beacon → certificate signature → certificate chunk), not the three §4.4 currently describes, and the UX copy in §3.5 and §4.6 must be written to that number. If ant-core does expose a way to combine them — an explicit batch or quote-merging API — record it here and keep the three-confirmation flow.
 
 ### 4.5 Payment mode selection
 

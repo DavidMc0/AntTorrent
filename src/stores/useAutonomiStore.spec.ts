@@ -9,7 +9,9 @@ function torrent(hash: string, progress: number) {
 }
 
 describe('useAutonomiStore', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
 
   it('represents completed torrents as unpinned, ignoring incomplete ones', async () => {
     const torrents = useTorrentStore()
@@ -79,7 +81,9 @@ describe('useAutonomiStore — Phase 5', () => {
     setActivePinia(createPinia())
     vi.useFakeTimers()
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('publishes through to pinned and records the first publish', async () => {
     const torrents = useTorrentStore()
@@ -88,14 +92,15 @@ describe('useAutonomiStore — Phase 5', () => {
     await nextTick()
     expect(autonomi.hasPublished).toBe(false)
 
-    const publishing = autonomi.publish('aaa', '/data/aaa')
+    const publishing = autonomi.publish('aaa', { id: 'q', costAnt: 0.05, costIsUpperBound: false, payments: 1, isFolder: false, address: 'ab'.repeat(32), raw: null })
     expect(autonomi.getPin('aaa').status).toBe('uploading')
 
     await vi.runAllTimersAsync()
     await publishing
 
     expect(autonomi.getPin('aaa').status).toBe('pinned')
-    expect(autonomi.getPin('aaa').address).toMatch(/^[0-9a-f]{64}$/)
+    expect(autonomi.getPin('aaa').address).toBe('ab'.repeat(32))
+    expect(autonomi.getPin('aaa').cost).toBe(0.05)
     expect(autonomi.hasPublished).toBe(true)
   })
 

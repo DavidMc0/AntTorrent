@@ -1,6 +1,7 @@
 mod autonomi_ops;
 mod config;
 mod datamap_backup;
+mod publish_ops;
 mod qbit_ops;
 mod sidecar;
 mod updater_channel;
@@ -855,6 +856,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AutonomiState::new())
+        .manage(publish_ops::PublishState::default())
         .manage(Arc::new(SseState::new()))
         .manage(updater_channel::UpdaterChannelState::new())
         .manage(DeepLinkState::default())
@@ -967,6 +969,10 @@ pub fn run() {
             autonomi_ops::is_autonomi_connected,
             autonomi_ops::retry_autonomi_client,
             autonomi_ops::get_connection_status,
+            publish_ops::prepare_publish,
+            publish_ops::confirm_publish,
+            publish_ops::cancel_publish,
+            publish_ops::wallet_publish,
             updater_channel::check_for_update_custom,
             updater_channel::install_pending_update,
             updater_channel::cancel_pending_install,

@@ -4,12 +4,13 @@ Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
 **Last updated:** 2026-09-27 · branch `re-parent-vuetorrent` · Phase 5
-committed locally, **not yet pushed** to `origin` (`DavidMc0/AntTorrent`)
+(`d2fc0c08`) pushed to `origin` (`DavidMc0/AntTorrent`, private) · Phase 6
+work in progress
 
 ## Where we are
 
 **Phases 1, 1.5, 2a, 2b, 2c, §5.0a re-parenting and Phases 3, 4 and 5 are all
-complete and verified. Next: Phase 6 (live Autonomi backend).**
+complete and verified. Phase 6 (live Autonomi backend) is in progress.**
 
 The tree is **VueTorrent v2.9.0** (Vite + Vue 3 + Vuetify 3) with ant-ui's
 `src-tauri/` on top, re-parented **in place** — Phase 1–2c history, `origin`
@@ -249,20 +250,107 @@ chunk (`VDefaultsProvider`); it comes from `node_modules/.vite/deps`, not
 `src/`, the app renders normally, and the production build is unaffected.
 Not investigated further.
 
-## Next session — Phase 6 (live Autonomi backend)
+## Phase 6 — IN PROGRESS (started 2026-09-27)
 
-Briefed in §6 of the spec, read with the §3.5 resolved block:
+**Built and compiling; prepare/quote verified against mainnet; payment and
+storage not yet exercised.** Nothing in this phase has spent ANT.
 
-- `publishPath()` → `dir_upload_public` / public `file_upload`, plus the
-  beacon (every stored torrent is public, so every publish writes one).
-- Return the **paid** cost from the publish and pass it to `markPinned`.
-- Port ant-ui's wallet store and AppKit over `src/stores/wallet.ts`, keeping
-  its surface (`address`, `antBalance`, `isConnected`, `connect`, `disconnect`).
-- The ⛔ items in CLAUDE.md still apply in full: treat 0 peers as failure,
-  expand the shrunk data map over ~12 MiB, and treat payment → finalise as the
-  highest-risk code in the phase. Develop on devnet, accept on mainnet.
-- Before starting: the candidate ant-core bump to 0.5.1 (`81a0a24`) and the
-  qBittorrent 5.2.3 bump are both "before Phase 6" items below.
+### Owner decisions taken this session
+
+1. **ant-core 0.10.0, not 0.5.1.** The brief's "bump to 0.5.1" was stale:
+   ant-core stopped being git-tagged after 0.5.1 and is published to crates.io,
+   where it had reached **0.10.0** (2026-09-24, paired with daemon
+   `ant-cli-v0.3.8`). On 0.5.x an external-signer Merkle upload was capped at
+   256 chunks (≈1 GiB) and a Merkle finalize could return `Ok` with failed
+   chunks — i.e. report a paid, unretrievable publish as success. Bumped crate,
+   `evmlib` (0.9 → 0.10) and daemon together.
+2. **Folders are published as a deterministic tar.** ant-core 0.10 has no
+   directory upload (`dir_upload_public` is a 1.0 API). Recorded in §4.1.
+
+### What was built
+
+**Rust** (`src-tauri/`):
+- `Cargo.toml`: `ant-core = "=0.10.0"` (crates.io), `evmlib = "0.10"`, plus
+  `tar`, `bytes`. `scripts/download-sidecar.*` pinned to `ant-cli-v0.3.8`;
+  the binary in `binaries/` was re-downloaded and reports `ant 0.3.8`.
+- `autonomi_ops.rs`: adapted to 0.10's multi-batch external Merkle API
+  (`SerializedMerkleBatch`, `finalize_upload_merkle_multi`); **0-peer connects
+  now report `Failed`** via `network_health()` (the ⛔ W@tch item); bootstrap
+  seeds parsed with ant-core's own parser — the 0.3.8 release changed the
+  file's format and broke the old hand-rolled one on first launch.
+- **New `publish_ops.rs`**: `prepare_publish` (tar if folder → public
+  prepare → beacon quote → parked), `confirm_publish` (finalize content, then
+  and only then store the beacon), `cancel_publish` (releases + deletes the
+  tar), `wallet_publish` (direct-key one-shot, currently unused by the UI).
+  4 unit tests, including one pinning the beacon address to the chunk stored
+  on mainnet in Phase 1.5.
+
+**Frontend** (`src/`):
+- `autonomi/autonomiService.ts`: stubs replaced by `preparePublish` →
+  `completePublish` (pays via the ported `payment.ts`, then `confirm_publish`)
+  → `cancelPublish`. Falls back to stubs outside Tauri, so the browser demo
+  still works.
+- `autonomi/connection.ts` + `stores/autonomiNetwork.ts`: start the client on
+  launch (non-blocking), read a devnet manifest if one exists, surface status.
+- `autonomi/wallet.ts` + `stores/wallet.ts`: WalletConnect via Reown AppKit on
+  mainnet; on a devnet the manifest's Anvil key signs locally **through the
+  same external-signer code** as mainnet. Live ANT balance, refreshed every 30 s.
+- Publish dialog: the quote is now a *prepared* publish (cost shown before
+  paying; "up to" for Merkle), released if the dialog closes unpaid; shows
+  "Connecting to Autonomi…" / the real failure reason.
+
+### Bugs found in inherited code
+
+- **`payment.ts` could never have paid.** It called `getDevnetAccount()`, which
+  ant-ui got from a Nuxt auto-import that never came across: a guaranteed
+  `ReferenceError` on the first line of every payment. Now an explicit hook.
+- **Our `vue-tsc` gate did not catch it**, because `vue-tsc` only reached files
+  something imports and nothing imported `payment.ts` yet. Plain `tsc` flags
+  it. Treat "vue-tsc clean" as covering *imported* code only.
+- **The WalletConnect metadata presented AntTorrent as "Autonomi — Autonomi
+  Node Manager" on autonomi.com** — another organisation's identity on the
+  user's phone. Now "AntTorrent". The WalletConnect **project ID is still
+  ant-ui's** (see loose ends).
+
+### How it was verified
+
+`cargo test --lib` 10 passed · `cargo check` clean · `vue-tsc` clean ·
+`npm test` 61 passed · `npm run build`.
+
+**Live, against mainnet, paying nothing:** the real app under `tauri dev`
+(driven over WebView2's DevTools port with `playwright-core`) connected with
+the embedded 0.10 client (5 peers), then `prepare_publish` on a two-file test
+folder returned: `is_folder: true`, 4 chunks (3 + public DataMap),
+wave-batch, 4 quote payments, **≈0.29 ANT** (≈0.07 ANT per chunk — even tiny
+publishes cost something), public address known up front, and **zero beacon
+payments** because that beacon already exists from Phase 1.5. Preparing took
+71 s. `cancel_publish` removed the parked upload and deleted the tar.
+
+### What is left in Phase 6
+
+1. **Exercise pay → store on a local devnet.** Needs Anvil (Foundry), which is
+   not installed on this machine, and a devnet (`ant dev start`, from the
+   `ant-dev` package in `ant-sdk`). Nothing about the payment path has run yet.
+2. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
+   phone and a small ANT balance: publish a small single-file and a small
+   folder torrent, confirm the beacon exists (`ant chunk get <beacon>`), and
+   that `download_public(address)` returns the content.
+3. **A Merkle-sized publish (≥64 chunks, ≳16 MB)** — the multi-batch path and
+   its "up to" cost display are untested.
+4. **Resumable finalize.** A `PartialUpload` currently surfaces as an error
+   ("your payment may have been taken"), which is honest but leaves the paid
+   chunks unrecovered. ant-core 0.10 has `finalize_upload_resumable` /
+   `finalize_resume` to store the remainder against the same payment — adopt
+   it before mainnet use by anyone but the owner.
+5. **Shrunk data maps (⛔ W@tch).** Not yet checked whether 0.10's public
+   `data_map_address` points at a root or a child map for >12 MiB files —
+   verify during the Merkle-sized test, before building retrieval.
+6. Paid cost is recorded on the pin (`markPinned` gets the amount actually
+   paid, in ANT); the detail tab already shows it.
+
+**Assumption to confirm:** a hybrid (v1+v2) torrent's beacon uses the **v1**
+infohash, so v1-only clients can find it; pure-v2 torrents use v2. The spec
+does not say which.
 
 ## W@tch review (2026-08-31) — open items for the owner
 
@@ -377,6 +465,13 @@ Note there is also a separately installed `antd.exe` under
 `daemon.pid` pointed at our sidecar.
 
 ## Loose ends, none blocking
+
+- **WalletConnect project ID is ant-ui's** (`wallet-config.ts`, "shared with
+  project-dave"). Register AntTorrent's own at cloud.reown.com before any
+  distributed build.
+- **node2 was not running on 2026-09-27** (no `ant-node` process; the daemon
+  was also down). Most likely a machine restart. Not restarted — it would
+  re-take the build lock mid-phase. Restart it deliberately when wanted.
 
 - The app bar still reads **"VueTorrent"** and `document.title` is set to
   `VueTorrent` in `App.vue` — the §5.0a re-identification covered the Tauri

@@ -5,12 +5,25 @@ import Navbar from '@/components/Navbar/Navbar.vue'
 import { TitleOptions } from '@/constants/vuetorrent'
 import { formatPercent, formatSpeed } from '@/helpers'
 import { backend } from '@/services/backend'
-import { useAddTorrentStore, useAppStore, useAuthStore, useDialogStore, useLogStore, useMaindataStore, usePreferenceStore, useSidecarsStore, useTorrentStore, useVueTorrentStore } from '@/stores'
+import {
+  useAddTorrentStore,
+  useAppStore,
+  useAuthStore,
+  useAutonomiNetworkStore,
+  useDialogStore,
+  useLogStore,
+  useMaindataStore,
+  usePreferenceStore,
+  useSidecarsStore,
+  useTorrentStore,
+  useVueTorrentStore
+} from '@/stores'
 import { storeToRefs } from 'pinia'
 import { onBeforeMount, watch, watchEffect } from 'vue'
 
 const addTorrentStore = useAddTorrentStore()
 const appStore = useAppStore()
+const autonomiNetworkStore = useAutonomiNetworkStore()
 const authStore = useAuthStore()
 const dialogStore = useDialogStore()
 const logStore = useLogStore()
@@ -29,6 +42,13 @@ const checkAuthentication = async () => {
   // session in both cases.
   await sidecarsStore.connect()
   await authStore.updateAuthStatus()
+}
+
+// AntTorrent: start the embedded Autonomi client and wallet in the
+// background. Deliberately not awaited — a cold connect can take minutes and
+// must never hold up the torrent UI (§3.1: Autonomi is additive).
+function startAutonomi() {
+  autonomiNetworkStore.start()
 }
 
 const blockContextMenu = () => {
@@ -53,6 +73,7 @@ onBeforeMount(() => {
   vuetorrentStore.updateTheme()
   vuetorrentStore.setLanguage(language.value)
   checkAuthentication()
+  startAutonomi()
   blockContextMenu()
 })
 

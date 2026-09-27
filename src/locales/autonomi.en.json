@@ -25,12 +25,14 @@
       "connect": "Connect Wallet",
       "disconnect": "Disconnect",
       "balance": "{balance} ANT",
-      "mockNotice": "Mock wallet — WalletConnect arrives in Phase 6",
-      "connectPrompt": "Connect a wallet to pay for storage on Autonomi."
+      "mockNotice": "Demo wallet — not a real wallet",
+      "connectPrompt": "Connect a wallet to pay for storage on Autonomi.",
+      "devnetNotice": "Local devnet wallet (test tokens)",
+      "mainnetNotice": "Arbitrum One — real ANT"
     },
     "dialog": {
-      "estimating": "Estimating cost…",
-      "quoteFailed": "Could not estimate the cost. Try again.",
+      "estimating": "Preparing and estimating cost… (large torrents take a while)",
+      "quoteFailed": "Could not prepare the publish: {reason}",
       "estimatedCost": "Estimated cost",
       "cost": "{cost} ANT",
       "size": "Size",
@@ -48,11 +50,15 @@
         "typePrompt": "This is your first publish. Type {word} to confirm.",
         "typeWord": "PUBLISH",
         "confirm": "Publish"
-      }
+      },
+      "costUpTo": "up to {cost} ANT",
+      "connecting": "Connecting to Autonomi…",
+      "networkFailed": "Cannot reach Autonomi: {reason}"
     },
     "toast": {
       "published": "“{name}” published to Autonomi",
-      "interrupted": "Publishing “{name}” to Autonomi was interrupted"
+      "interrupted": "Publishing “{name}” to Autonomi was interrupted",
+      "failed": "Publishing “{name}” failed: {error}"
     },
     "menu": {
       "publish": "Publish to Autonomi…"

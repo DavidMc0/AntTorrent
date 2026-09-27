@@ -49,12 +49,18 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # IMPORTANT: the two version numbers are NOT the same. This crate is tagged
 # `ant-core-vX.Y.Z`; the release shipping the daemon binary is tagged
 # `ant-cli-vX.Y.Z`. They are cut on the same dates but numbered independently,
-# and diverged after 0.2.9. The current pair is `ant-core-v0.5.0` here and
-# `ant-cli-v0.3.1` in the download scripts — both from 2026-07-23. Pair them by
-# RELEASE DATE, never by assuming the numbers match.
-ant-core = { git = "https://github.com/WithAutonomi/ant-client", tag = "ant-core-v0.5.0" }
+# and diverged after 0.2.9. Pair them by RELEASE DATE, never by assuming the
+# numbers match.
+#
+# Since 0.6 the crate is no longer git-tagged — it is published to crates.io
+# instead (same repo, `ant-core/` in `WithAutonomi/ant-client`). The current
+# pair is ant-core 0.10.0 here and `ant-cli-v0.3.8` in the download scripts,
+# both 2026-09-24; verified by reading `ant-core/Cargo.toml` at the
+# `ant-cli-v0.3.8` tag, which declares version 0.10.0.
+ant-core = "=0.10.0"
 # MUST track the evmlib version ant-core resolves transitively (via
-# `ant-protocol`), currently 0.9.x for ant-core 0.5.0. A mismatch does not
+# `ant-protocol`), currently 0.10.x for ant-core 0.10.0 (via ant-protocol
+# 3.0). A mismatch does not
 # fail to resolve — cargo simply builds *both* copies, and then
 # `evmlib::wallet::Wallet` and `ant_core::data::Wallet` become distinct types
 # that will not unify, producing confusing `expected X, found X` errors.
@@ -62,8 +68,11 @@ ant-core = { git = "https://github.com/WithAutonomi/ant-client", tag = "ant-core
 # warns against direct deps for exactly this reason; we keep one because
 # `QuoteHash` / `TxHash` are not re-exported through ant-core. Re-check this
 # line on every ant-core bump.
-evmlib = "0.9"
+evmlib = "0.10"
 hex = "0.4"
+# Publish: a folder torrent is packed into a deterministic tar (publish_ops.rs).
+tar = "0.4"
+bytes = "1"
 sha2 = "0.10"
 zip = "2"
 pbkdf2 = "0.12"

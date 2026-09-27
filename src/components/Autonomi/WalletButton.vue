@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { useWalletStore } from '@/stores'
+import { useAutonomiSettingsStore, useWalletStore } from '@/stores'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 /**
  * Toolbar wallet status. Adapted from ant-ui's `AppHeader.vue` wallet button
- * to VueTorrent's app bar. Phase 5 drives a mock wallet store; Phase 6 swaps
- * `connect()` for the WalletConnect / AppKit modal without changing this.
+ * to VueTorrent's app bar.
  */
 const { t } = useI18n()
 const walletStore = useWalletStore()
+const settingsStore = useAutonomiSettingsStore()
+const walletKind = computed(() =>
+  walletStore.isMock ? t('autonomi.wallet.mockNotice') : settingsStore.devnetActive ? t('autonomi.wallet.devnetNotice') : t('autonomi.wallet.mainnetNotice')
+)
 </script>
 
 <template>
@@ -25,7 +29,7 @@ const walletStore = useWalletStore()
     </template>
 
     <v-list density="compact">
-      <v-list-item :subtitle="t('autonomi.wallet.mockNotice')">
+      <v-list-item :subtitle="walletKind">
         <v-list-item-title class="font-mono">{{ walletStore.address }}</v-list-item-title>
       </v-list-item>
       <v-list-item v-if="walletStore.antBalance !== null" prepend-icon="mdi-cash">

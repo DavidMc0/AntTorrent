@@ -69,6 +69,13 @@ identity-asserting criteria. **Next: Phase 6 (live Autonomi backend).**
   multi-selection; the no-takedown statement stays in the dialog.
 - The store keeps the spec's status names (`pinned`, `uploading`, …); only
   user-facing copy says "Published" / "Publishing".
+- **Folders are published as a deterministic tar** (owner decision,
+  2026-09-27): ant-core 0.10 has no directory upload — the spec's
+  `dir_upload_public` is an Autonomi 1.0 API. `publish_ops.rs` packs sorted
+  entries with fixed mode/mtime/uid, so the same folder always has the same
+  address. Symlinks are refused.
+- **A beacon is only ever written after the content has stored.** It claims
+  "this torrent is on Autonomi"; it must never exist for content that failed.
 - AntTorrent's strings are in `src/locales/autonomi.en.json`, **not**
   `en.json` — the upstream locale files are Tolgee-generated and are
   overwritten wholesale on merge.
@@ -114,7 +121,7 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 | Bundled name | Binary | Required? | Wired? |
 |---|---|---|---|
 | `qbittorrent` | qBittorrent 5.2.2 | Core | Yes (Phase 2b) |
-| `ant` | ant daemon 0.3.1 | Core | Yes (pre-existing) |
+| `ant` | ant daemon 0.3.8 | Core | Yes (pre-existing) |
 | `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
 | — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
 
@@ -126,13 +133,24 @@ Linux. Earlier spec revisions used that name wrongly throughout; v1.1 removed it
 On quit: qBittorrent is killed, `ant` is deliberately left running (nodes keep
 earning). Do not "fix" that asymmetry.
 
-**Sidecar versions are pinned, and the two ant tag series do not match.** The
-daemon binary comes from `ant-cli-vX.Y.Z` releases; the `ant-core` crate is
-tagged `ant-core-vX.Y.Z`. They are cut on the same dates but numbered
-independently and diverged after 0.2.9 — the current pair is **`ant-cli-v0.3.1`
-(binary) with `ant-core-v0.5.0` (crate)**, both 2026-07-23. Pair them by release
-date, never by assuming the numbers match. Bump the script pin and the
-`Cargo.toml` tag together, or neither.
+**Sidecar versions are pinned, and the daemon and crate are numbered
+independently.** The daemon binary comes from `ant-cli-vX.Y.Z` releases; the
+`ant-core` crate is numbered separately (they diverged after 0.2.9). The current
+pair is **`ant-cli-v0.3.8` (binary) with `ant-core` 0.10.0 (crate)**, both
+2026-09-24. Pair them by release date, never by assuming the numbers match.
+Bump the script pin and the `Cargo.toml` version together, or neither.
+
+**ant-core is on crates.io, not git tags, since 0.6.** The last `ant-core-v*`
+git tag is 0.5.1; later releases are published to crates.io only (same repo,
+`ant-core/` in `WithAutonomi/ant-client`). Checking only the git tags is how
+this project fell five minor versions behind unnoticed. To find the current
+pair: the latest `ant-cli-v*` tag, then `ant-core/Cargo.toml` at that tag.
+
+**The daemon release's `bootstrap_peers.toml` changed format at 0.3.8**
+(`peers = ["ip:port"]` → `quic = ["/ip4/…/quic"]`). `autonomi_ops.rs` parses it
+with ant-core's own `network_defaults::parse_bootstrap_seeds` (accepts both)
+and falls back to ant-core's compiled-in seeds. Do not hand-roll that parser
+again.
 
 **`antnode` is NOT pinned and upgrades itself under you.** Our version pins
 cover the `ant` daemon and the `ant-core` crate only. The daemon silently
@@ -162,8 +180,8 @@ mtime-based `rerun-if-changed` then skips re-staging it into
 signal looked correct. All three download scripts now stamp install time onto
 the binary after copying — do not remove that.
 
-**`evmlib` must track whatever `ant-core` resolves transitively** (0.9.x for
-ant-core 0.5.0). A skew does not fail to resolve — cargo builds both copies and
+**`evmlib` must track whatever `ant-core` resolves transitively** (0.10.x for
+ant-core 0.10.0, via ant-protocol 3.0). A skew does not fail to resolve — cargo builds both copies and
 the types stop unifying, giving `expected Wallet, found Wallet`. Re-check on
 every ant-core bump.
 
@@ -210,8 +228,9 @@ is in `docs/PROGRESS.md`.
 
 - ⛔ **`Client::connect` can return `Ok` with ZERO peers** when every bootstrap
   dial fails (saorsa-core behaviour). Treat 0 peers as failure, explicitly.
-  **Our `autonomi_ops.rs` currently does not** — it computes `peer_count`, logs
-  it, and reports `Connected` regardless. Fix this in Phase 6.
+  **Fixed in Phase 6**: `autonomi_ops.rs` checks `Client::network_health()`
+  after connect and reports `Failed` on 0 peers; `publish_ops.rs` refuses to
+  prepare unless `write_ready`.
 - ⛔ **`ant file upload` writes a *shrunk* (child) data map for files over
   ~12 MiB, not the root**, and it must be expanded before use. This caused two
   production bugs in W@tch, one of them *after payment had been taken*. Torrent
@@ -236,10 +255,10 @@ is in `docs/PROGRESS.md`.
   so statically linking the Autonomi client stack makes any distributed binary a
   combined GPLv3 work — independently of the GPL-3.0 we already inherit from
   VueTorrent. Ship the notices. This does **not** resolve the ant-ui grant (§9.7).
-- **Known-good ant-core pin elsewhere: 0.5.1, rev `81a0a24`** (payment/quote
-  fixes, merkle payment parity), reported as a drop-in with no source changes.
-  We are on `ant-core-v0.5.0`. A candidate bump **before** Phase 6, not during —
-  and `evmlib` must be re-checked against whatever it resolves.
+- ~~Known-good ant-core pin elsewhere: 0.5.1, rev `81a0a24`~~ — superseded.
+  We moved straight to **ant-core 0.10.0** (2026-09-27, owner decision): on 0.5.x
+  an external-signer Merkle upload was capped at ~1 GiB and could report a
+  paid-but-incomplete upload as success.
 - **Sign the head, not the content.** On a content-addressed network the address
   *is* the hash, so a signature over `(seq, address)` transitively covers the
   content. W@tch dropped in-bundle signature members for this reason.

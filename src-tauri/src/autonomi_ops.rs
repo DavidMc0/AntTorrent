@@ -11,40 +11,36 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, RwLock};
 
-#[derive(Deserialize)]
-struct BootstrapPeersFile {
-    peers: Vec<String>,
-}
-
-/// Read the bundled `bootstrap_peers.toml` shipped as a Tauri resource.
+/// Mainnet bootstrap peers for the embedded client.
 ///
-/// The file lives at `src-tauri/resources/bootstrap_peers.toml` in the repo and
-/// is bundled into the app at build time. CI overwrites it from the daemon
-/// release archive so the bundled list always matches the daemon being shipped.
+/// Reads the bundled `resources/bootstrap_peers.toml` (refreshed from the
+/// pinned daemon release by `scripts/download-sidecar.*`) using ant-core's own
+/// parser, which accepts both the current `quic = ["/ip4/.../quic"]` multiaddr
+/// format and the older `peers = ["ip:port"]` one. The daemon 0.3.8 release
+/// switched formats; a hand-rolled parser here broke on exactly that. If the
+/// file is missing or unparseable, fall back to the seeds compiled into
+/// ant-core itself.
 fn load_bundled_bootstrap_peers(app: &AppHandle) -> Result<Vec<std::net::SocketAddr>, String> {
-    let path = app
+    use ant_core::network_defaults::{bundled_bootstrap_seeds, parse_bootstrap_seeds};
+
+    let from_file = app
         .path()
-        .resolve(
-            "resources/bootstrap_peers.toml",
-            tauri::path::BaseDirectory::Resource,
-        )
-        .map_err(|e| format!("Failed to resolve bootstrap_peers.toml resource: {e}"))?;
+        .resolve("resources/bootstrap_peers.toml", tauri::path::BaseDirectory::Resource)
+        .map_err(|e| e.to_string())
+        .and_then(|path| std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display())))
+        .and_then(|text| parse_bootstrap_seeds(&text).map_err(|e| e.to_string()));
 
-    let contents = std::fs::read_to_string(&path).map_err(|e| {
-        format!(
-            "Failed to read bundled bootstrap_peers.toml at {}: {e}",
-            path.display()
-        )
-    })?;
+    let seeds = match from_file {
+        Ok(seeds) => seeds,
+        Err(e) => {
+            eprintln!("Bundled bootstrap_peers.toml unusable ({e}); using ant-core's built-in seeds");
+            bundled_bootstrap_seeds().map_err(|e| format!("No usable bootstrap seeds: {e}"))?
+        }
+    };
 
-    let parsed: BootstrapPeersFile = toml::from_str(&contents)
-        .map_err(|e| format!("Failed to parse bootstrap_peers.toml: {e}"))?;
-
-    let peers: Vec<std::net::SocketAddr> =
-        parsed.peers.iter().filter_map(|s| s.parse().ok()).collect();
-
+    let peers: Vec<std::net::SocketAddr> = seeds.quic.iter().filter_map(|addr| addr.socket_addr()).collect();
     if peers.is_empty() {
-        return Err("Bundled bootstrap_peers.toml has no parseable peers".into());
+        return Err("No bootstrap peers in the bundled seed list".into());
     }
     Ok(peers)
 }
@@ -140,6 +136,64 @@ pub struct SerializedPoolCommitment {
     pub candidates: Vec<SerializedCandidateNode>,
 }
 
+/// One merkle sub-batch. Since ant-core 0.6 (ADR-0003) an external-signer
+/// merkle upload is split into `MerkleTree`-sized sub-batches (256 chunks,
+/// ~1 GiB each); the signer submits one `payForMerkleTree` per batch and
+/// finalize takes the winner hashes back in the same order.
+#[derive(Serialize, Clone)]
+pub struct SerializedMerkleBatch {
+    pub depth: u8,
+    pub pool_commitments: Vec<SerializedPoolCommitment>,
+    pub timestamp: u64,
+}
+
+/// Serialize ant-core's prepared merkle batches for the frontend signer.
+pub(crate) fn serialize_merkle_batches(
+    batches: &[ant_core::data::PreparedMerkleBatch],
+) -> Vec<SerializedMerkleBatch> {
+    batches
+        .iter()
+        .map(|batch| SerializedMerkleBatch {
+            depth: batch.depth,
+            pool_commitments: batch
+                .pool_commitments
+                .iter()
+                .map(|pc| SerializedPoolCommitment {
+                    pool_hash: format!("0x{}", hex::encode(pc.pool_hash)),
+                    candidates: pc
+                        .candidates
+                        .iter()
+                        .map(|c| SerializedCandidateNode {
+                            rewards_address: format!("{}", c.rewards_address),
+                            amount: c.price.to_string(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            timestamp: batch.merkle_payment_timestamp,
+        })
+        .collect()
+}
+
+/// Parse the frontend's per-batch winner hashes. `None` marks a batch the
+/// signer did not pay; ant-core stores the paid batches and reports the rest
+/// as `Error::PartialUpload` rather than aborting.
+pub(crate) fn parse_winner_hashes(hashes: &[Option<String>]) -> Result<Vec<Option<[u8; 32]>>, String> {
+    hashes
+        .iter()
+        .map(|h| {
+            h.as_deref()
+                .map(|hex_str| {
+                    hex::decode(hex_str.trim_start_matches("0x"))
+                        .map_err(|e| format!("Invalid winner pool hash: {e}"))?
+                        .try_into()
+                        .map_err(|_| "Winner pool hash must be exactly 32 bytes".to_string())
+                })
+                .transpose()
+        })
+        .collect()
+}
+
 #[derive(Serialize, Clone)]
 pub struct UploadQuoteEvent {
     pub upload_id: String,
@@ -149,10 +203,8 @@ pub struct UploadQuoteEvent {
     pub payments: Vec<RawPayment>,
     pub total_cost: String,
     pub payment_required: bool,
-    // ── Merkle fields (None for wave-batch) ──
-    pub merkle_depth: Option<u8>,
-    pub merkle_pool_commitments: Option<Vec<SerializedPoolCommitment>>,
-    pub merkle_timestamp: Option<u64>,
+    // ── Merkle fields (empty for wave-batch) ──
+    pub merkle_batches: Vec<SerializedMerkleBatch>,
 }
 
 #[derive(Serialize)]
@@ -426,7 +478,29 @@ async fn run_connection_loop(app: AppHandle, args: InitArgs) {
 
     match Client::connect(&peers, client_config).await {
         Ok(client) => {
-            let peer_count = client.network().connected_peers().await.len();
+            // `Client::connect` can return Ok with ZERO peers when every
+            // bootstrap dial fails (saorsa-core behaviour; hit in production
+            // by W@tch). Reporting that as Connected sends the user into a
+            // quote that can never complete, so check write-readiness
+            // explicitly. `NetworkHealth` (ant-core 0.8+) is the shared
+            // implementation every embedded client uses.
+            let health = client.network_health().await;
+            let peer_count = health.connected_peers;
+            if peer_count == 0 {
+                let reason = format!(
+                    "connected to 0 peers (routing table {}); the network is unreachable",
+                    health.routing_table_size
+                );
+                eprintln!("Autonomi connect: {reason}");
+                set_connection_status(&app, ConnectionStatus::Failed { reason }).await;
+                return;
+            }
+            if !health.write_ready {
+                eprintln!(
+                    "Autonomi connect: {peer_count} peers but not yet write-ready (routing table {} < {}); uploads may fail until it fills",
+                    health.routing_table_size, health.rebootstrap_threshold
+                );
+            }
             // When the manifest supplies a wallet key, attach a wallet so the
             // Rust client can drive payments end-to-end via evmlib (the same
             // path ant-cli uses). This bypasses the JS-side wagmi flow for
@@ -624,43 +698,19 @@ pub async fn start_upload(
                 payments,
                 total_cost,
                 payment_required,
-                merkle_depth: None,
-                merkle_pool_commitments: None,
-                merkle_timestamp: None,
+                merkle_batches: vec![],
             }
         }
         ExternalPaymentInfo::Merkle {
-            prepared_batch,
-            chunk_contents: _,
-            chunk_addresses: _,
-        } => {
-            let pool_commitments: Vec<SerializedPoolCommitment> = prepared_batch
-                .pool_commitments
-                .iter()
-                .map(|pc| SerializedPoolCommitment {
-                    pool_hash: format!("0x{}", hex::encode(pc.pool_hash)),
-                    candidates: pc
-                        .candidates
-                        .iter()
-                        .map(|c| SerializedCandidateNode {
-                            rewards_address: format!("{}", c.rewards_address),
-                            amount: c.price.to_string(),
-                        })
-                        .collect(),
-                })
-                .collect();
-
-            UploadQuoteEvent {
-                upload_id: request.upload_id.clone(),
-                payment_mode: "merkle".into(),
-                payments: vec![],
-                total_cost: "0".into(),
-                payment_required: true,
-                merkle_depth: Some(prepared_batch.depth),
-                merkle_pool_commitments: Some(pool_commitments),
-                merkle_timestamp: Some(prepared_batch.merkle_payment_timestamp),
-            }
-        }
+            prepared_batches, ..
+        } => UploadQuoteEvent {
+            upload_id: request.upload_id.clone(),
+            payment_mode: "merkle".into(),
+            payments: vec![],
+            total_cost: "0".into(),
+            payment_required: true,
+            merkle_batches: serialize_merkle_batches(prepared_batches),
+        },
     };
 
     app.emit("upload-quote", &quote_event)
@@ -815,13 +865,14 @@ pub async fn confirm_upload(
 }
 
 /// Confirm merkle upload after frontend has paid on-chain.
-/// Accepts the winner pool hash from the MerklePaymentMade event.
+/// Accepts one winner pool hash per prepared sub-batch (from each
+/// `MerklePaymentMade` event), in batch order.
 #[tauri::command]
 pub async fn confirm_upload_merkle(
     app: AppHandle,
     state: tauri::State<'_, AutonomiState>,
     upload_id: String,
-    winner_pool_hash: String,
+    winner_pool_hashes: Vec<Option<String>>,
 ) -> Result<UploadResult, String> {
     let client_lock = state.client.read().await;
     let client = client_lock
@@ -839,14 +890,11 @@ pub async fn confirm_upload_merkle(
         .remove(&upload_id)
         .ok_or("No pending upload found for this ID")?;
 
-    let hash_bytes: [u8; 32] = hex::decode(winner_pool_hash.trim_start_matches("0x"))
-        .map_err(|e| format!("Invalid winner pool hash: {e}"))?
-        .try_into()
-        .map_err(|_| "Winner pool hash must be exactly 32 bytes".to_string())?;
+    let hashes = parse_winner_hashes(&winner_pool_hashes)?;
 
     let progress_tx = spawn_upload_progress_forwarder(app.clone(), upload_id.clone());
     let result = client
-        .finalize_upload_merkle_with_progress(prepared, hash_bytes, Some(progress_tx))
+        .finalize_upload_merkle_multi_with_progress(prepared, hashes, Some(progress_tx))
         .await
         .map_err(|e| format!("Merkle upload failed: {e}"))?;
 

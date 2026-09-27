@@ -2,7 +2,7 @@
 import PinSummary from '@/components/Autonomi/PinSummary.vue'
 import { useDialog, usePinDetails } from '@/composables'
 import { useAutonomiStore, useWalletStore } from '@/stores'
-import { computed, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue3-toastify'
 
@@ -47,15 +47,21 @@ const canConfirm = computed(
 function submit() {
   const torrent = details.torrent
   if (!canConfirm.value || !torrent) return
+  const quote = details.take()
+  if (!quote) return
 
   const name = torrent.name
   autonomiStore
-    .publish(props.hash, torrent.content_path)
+    .publish(props.hash, quote)
     .then(() => toast.success(t('autonomi.toast.published', { name })))
-    .catch(() => toast.error(t('autonomi.toast.interrupted', { name })))
+    .catch(error => toast.error(t('autonomi.toast.failed', { name, error: error instanceof Error ? error.message : String(error) }), { autoClose: false }))
 
   close()
 }
+
+// Closing without paying releases the prepared publish (and any tar Rust
+// built for it). After `submit` the quote has been taken, so this is a no-op.
+onBeforeUnmount(() => details.release())
 
 function close() {
   isOpened.value = false
