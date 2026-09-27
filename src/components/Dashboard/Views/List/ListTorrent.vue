@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutonomiBadge from '@/components/Autonomi/AutonomiBadge.vue'
 import ItemAmount from '@/components/Dashboard/DashboardItems/ItemAmount.vue'
 import ItemChip from '@/components/Dashboard/DashboardItems/ItemChip.vue'
 import ItemData from '@/components/Dashboard/DashboardItems/ItemData.vue'
@@ -71,6 +72,7 @@ const stateColor = computed(() => current.value.colors[`torrent-${props.torrent.
         <template v-for="ppt in torrentProperties">
           <component v-if="ppt.props" :is="getComponent(ppt.type)" :torrent="torrent" v-bind="ppt.props" />
         </template>
+        <AutonomiBadge :torrent="torrent" />
       </div>
     </v-card-text>
   </v-card>

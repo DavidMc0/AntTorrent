@@ -18,6 +18,9 @@ export const getVariables = (dark: boolean) => ({
   'ratio-good': '#36bd58',
   'ratio-best': '#2e78d8',
 
+  // AntTorrent: teal marks Autonomi UI and published content.
+  autonomi: '#14A3A3',
+
   // Active filters chip colors
   'active-global': statusColors.enabled,
   'active-global-disabled': statusColors.disabled,

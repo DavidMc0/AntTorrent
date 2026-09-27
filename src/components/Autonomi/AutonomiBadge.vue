@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
+import { TorrentState } from '@/constants/qbit'
+import { useAutonomiStore, useDialogStore } from '@/stores'
+import { Torrent } from '@/types/vuetorrent'
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+
+const props = defineProps<{ torrent: Torrent }>()
+
+const { t } = useI18n()
+const router = useRouter()
+const autonomiStore = useAutonomiStore()
+const dialogStore = useDialogStore()
+
+const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
+const isComplete = computed(() => props.torrent.progress >= 1)
+/** The files may not be on disk, so there is nothing safe to offer. */
+const isBroken = computed(() => [TorrentState.ERROR, TorrentState.MISSING_FILES].includes(props.torrent.state))
+
+/** Opens the full Publish dialog, attestation and all — never a one-click publish. */
+function openPublish() {
+  dialogStore.createDialog(PublishConfirmDialog, { hash: props.torrent.hash })
+}
+
+function openDetail() {
+  router.push({ name: 'torrentDetail', params: { hash: props.torrent.hash, tab: 'autonomi' } })
+}
+</script>
+
+<template>
+  <span class="autonomi-badge" @click.stop @dblclick.stop>
+    <v-chip v-if="pin.status === 'uploading'" size="small" color="autonomi" variant="tonal">
+      <v-progress-circular indeterminate size="12" width="2" class="mr-2" />
+      {{ t('autonomi.badge.publishing') }}
+    </v-chip>
+
+    <v-tooltip v-else-if="pin.status === 'pinned'" location="top" :text="t('autonomi.badge.publishedTooltip')">
+      <template v-slot:activator="{ props: tooltipProps }">
+        <v-chip v-bind="tooltipProps" size="small" variant="flat" color="autonomi" prepend-icon="mdi-earth" @click="openDetail">
+          {{ t('autonomi.badge.published') }}
+        </v-chip>
+      </template>
+    </v-tooltip>
+
+    <v-chip v-else-if="pin.status === 'interrupted'" size="small" color="warning" variant="tonal" prepend-icon="mdi-alert" @click="openPublish">
+      {{ t('autonomi.badge.interrupted') }}
+    </v-chip>
+
+    <template v-else-if="isComplete">
+      <span v-if="isBroken" class="text-grey">{{ t('autonomi.badge.unavailable') }}</span>
+      <v-chip v-else size="small" color="autonomi" variant="outlined" prepend-icon="mdi-earth" @click="openPublish">
+        {{ t('autonomi.badge.publish') }}
+      </v-chip>
+    </template>
+  </span>
+</template>
+
+<style scoped>
+.autonomi-badge {
+  white-space: nowrap;
+}
+</style>

@@ -7,6 +7,7 @@ import { Torrent } from '@/types/vuetorrent'
 import { useArrayFilter } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, MaybeRefOrGetter, reactive, ref, toValue } from 'vue'
+import { useAutonomiStore } from './useAutonomiStore'
 
 export const useTorrentStore = defineStore(
   'torrents',
@@ -31,8 +32,16 @@ export const useTorrentStore = defineStore(
     const matchTag: matchFn = t => (t.tags.length === 0 && tagFilter.value.includes(null)) || t.tags.some(tag => tagFilter.value.includes(tag))
     const matchTracker: matchFn = t => trackerFilter.value.includes(extractHostname(t.tracker))
 
+    // AntTorrent: the Autonomi sidebar filter. Looked up lazily because the
+    // Autonomi store itself depends on this one.
+    const autonomiExcludes: matchFn = t => {
+      const autonomi = useAutonomiStore()
+      return autonomi.autonomiFilter.length > 0 && autonomi.isAutonomiFilterActive && !autonomi.matchesFilter(t)
+    }
+
     const torrentsWithFilters = useArrayFilter(torrents, torrent => {
       return !(
+        autonomiExcludes(torrent) ||
         (statusFilter.value.length > 0 && isStatusFilterActive.value && !matchStatus(torrent)) ||
         (categoryFilter.value.length > 0 && isCategoryFilterActive.value && !matchCategory(torrent)) ||
         (tagFilter.value.length > 0 && isTagFilterActive.value && !matchTag(torrent)) ||

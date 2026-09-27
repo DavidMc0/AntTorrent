@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutonomiDetailTab from '@/components/TorrentDetail/AutonomiDetailTab.vue'
 import RightClickMenu from '@/components/Core/RightClickMenu'
 import Content from '@/components/TorrentDetail/Content'
 import Info from '@/components/TorrentDetail/Info/Info.vue'
@@ -6,7 +7,7 @@ import Overview from '@/components/TorrentDetail/Overview.vue'
 import Peers from '@/components/TorrentDetail/Peers.vue'
 import TagsAndCategories from '@/components/TorrentDetail/TagsAndCategories.vue'
 import Trackers from '@/components/TorrentDetail/Trackers.vue'
-import { useContentStore, useDialogStore, useTorrentDetailStore, useTorrentStore } from '@/stores'
+import { useAutonomiStore, useContentStore, useDialogStore, useTorrentDetailStore, useTorrentStore } from '@/stores'
 import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -17,8 +18,9 @@ const contentStore = useContentStore()
 const dialogStore = useDialogStore()
 const torrentStore = useTorrentStore()
 const torrentDetailStore = useTorrentDetailStore()
+const autonomiStore = useAutonomiStore()
 
-const tabs = [
+const baseTabs = [
   { text: t('torrentDetail.tabs.overview'), value: 'overview' },
   { text: t('torrentDetail.tabs.info'), value: 'info' },
   { text: t('torrentDetail.tabs.trackers'), value: 'trackers' },
@@ -31,6 +33,17 @@ const tab = ref('overview')
 
 const hash = computed(() => router.currentRoute.value.params.hash as string)
 const torrent = computed(() => torrentStore.getTorrentByHash(hash.value))
+
+// AntTorrent: the Autonomi tab shows for any completed torrent, and for any
+// torrent with Autonomi state. It is where the separate Publish door lives.
+const showAutonomiTab = computed(() => !!torrent.value && (torrent.value.progress >= 1 || hash.value in autonomiStore.pins))
+const tabs = computed(() => (showAutonomiTab.value ? [...baseTabs, { text: t('autonomi.detail.tab'), value: 'autonomi' }] : baseTabs))
+
+// A link or reload can land on the Autonomi tab of a torrent that has none;
+// fall back rather than render an empty window.
+watchEffect(() => {
+  if (torrent.value && tab.value === 'autonomi' && !showAutonomiTab.value) tab.value = 'overview'
+})
 
 const goHome = () => {
   router.push({ name: 'dashboard' })
@@ -112,6 +125,9 @@ onBeforeUnmount(() => {
       </v-window-item>
       <v-window-item value="tagsAndCategories">
         <TagsAndCategories :torrent="torrent" :is-active="tab === 'tagsAndCategories'" />
+      </v-window-item>
+      <v-window-item v-if="showAutonomiTab" value="autonomi">
+        <AutonomiDetailTab :torrent="torrent" :is-active="tab === 'autonomi'" />
       </v-window-item>
     </v-window>
   </div>

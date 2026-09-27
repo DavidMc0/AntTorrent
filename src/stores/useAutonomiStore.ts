@@ -1,7 +1,8 @@
+import { publishPath } from '@/autonomi/autonomiService'
 import { backendStorage } from '@/services/backend'
 import { Torrent } from '@/types/vuetorrent'
 import { defineStore } from 'pinia'
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useTorrentStore } from './torrents'
 
 /**
@@ -13,9 +14,12 @@ import { useTorrentStore } from './torrents'
  */
 export type AutonomiPinStatus = 'unpinned' | 'uploading' | 'pinned' | 'interrupted'
 
+/** Sidebar filter values. `notPinned` covers completed torrents not yet stored. */
+export type AutonomiFilter = 'pinned' | 'notPinned'
+
 export interface AutonomiPin {
   status: AutonomiPinStatus
-  /** Autonomi content address, once an upload has succeeded. */
+  /** Public Autonomi content address, once a publish has succeeded. */
   address?: string
   /** Cost in ANT actually paid, once known. */
   cost?: number
@@ -71,7 +75,19 @@ export const useAutonomiStore = defineStore(
      */
     const sessionUploads = new Set<string>()
 
+    /**
+     * Whether this user has ever completed a Publish. Until they have, the
+     * Publish dialog demands a typed confirmation. Persisted with the pins.
+     */
+    const hasPublished = ref(false)
+
+    const autonomiFilter = ref<AutonomiFilter[]>([])
+    const isAutonomiFilterActive = ref(true)
+
     const pinnedCount = computed(() => Object.values(pins).filter(pin => pin.status === 'pinned').length)
+
+    /** Completed torrents currently in qBittorrent that are not stored on Autonomi. */
+    const notPinnedCount = computed(() => torrentStore.torrents.filter(t => isCompleted(t) && !isPinned(t.hash)).length)
 
     function getPin(hash: string): AutonomiPin {
       return pins[hash] ?? { status: 'unpinned' }
@@ -99,6 +115,36 @@ export const useAutonomiStore = defineStore(
     function markPinned(hash: string, address: string, cost?: number) {
       sessionUploads.delete(hash)
       pins[hash] = { status: 'pinned', address, cost, uploadedAt: new Date() }
+      hasPublished.value = true
+    }
+
+    /**
+     * Run a publish through to a terminal state. Lives in the store rather
+     * than the dialog so it survives the dialog closing.
+     *
+     * Rejects if the publish fails, after marking it `interrupted`.
+     */
+    async function publish(hash: string, path: string): Promise<string> {
+      markUploading(hash)
+      try {
+        const address = await publishPath(path)
+        // Phase 6: record the cost actually paid. A quote is only an estimate,
+        // so it is deliberately not written here as if it were.
+        markPinned(hash, address)
+        return address
+      } catch (error) {
+        markInterrupted(hash)
+        throw error
+      }
+    }
+
+    /**
+     * Whether a torrent passes the sidebar Autonomi filter. Called by the
+     * torrents store's filter, so it must stay cheap.
+     */
+    function matchesFilter(torrent: Torrent): boolean {
+      const pinned = isPinned(torrent.hash)
+      return (autonomiFilter.value.includes('pinned') && pinned) || (autonomiFilter.value.includes('notPinned') && isCompleted(torrent) && !pinned)
     }
 
     /**
@@ -143,17 +189,26 @@ export const useAutonomiStore = defineStore(
 
     return {
       pins,
+      hasPublished,
+      autonomiFilter,
+      isAutonomiFilterActive,
       pinnedCount,
+      notPinnedCount,
       getPin,
       isPinned,
       markUploading,
       markInterrupted,
       markPinned,
+      publish,
+      matchesFilter,
       syncFromTorrents,
       $reset: () => {
         for (const key of Object.keys(pins)) {
           delete pins[key]
         }
+        hasPublished.value = false
+        autonomiFilter.value = []
+        isAutonomiFilterActive.value = true
       }
     }
   },
@@ -162,7 +217,9 @@ export const useAutonomiStore = defineStore(
       enabled: true,
       storageItems: [
         { storage: localStorage, key: 'autonomiPins', serializer: pinSerializer },
-        { storage: backendStorage, key: 'autonomiPins', serializer: pinSerializer }
+        // The filter is a per-machine view preference; only pin state follows
+        // the qBittorrent instance.
+        { storage: backendStorage, key: 'autonomiPins', serializer: pinSerializer, includePaths: ['pins', 'hasPublished'] }
       ]
     }
   }

@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import WalletButton from '@/components/Autonomi/WalletButton.vue'
 import AddTorrentDialog from '@/components/Dialogs/AddTorrentDialog.vue'
 import ConfirmDeleteDialog from '@/components/Dialogs/ConfirmDeleteDialog.vue'
 import { useDashboardStore, useDialogStore, useRssStore, useTorrentStore } from '@/stores'
@@ -79,6 +80,8 @@ function openSettings() {
     @openrssArticles="openrssArticles"
     @pauseTorrents="pauseTorrents"
     @resumeTorrents="resumeTorrents" />
+
+  <WalletButton />
 </template>
 
 <style scoped></style>

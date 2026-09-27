@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import AutonomiBadge from '@/components/Autonomi/AutonomiBadge.vue'
 import TableTorrent from '@/components/Dashboard/Views/Table/TableTorrent.vue'
 import { useDashboardStore, useVueTorrentStore } from '@/stores'
 import { Torrent as TorrentType } from '@/types/vuetorrent'
@@ -40,6 +41,7 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
         <th v-for="ppt in torrentProperties" class="text-left">
           {{ $t(ppt.props.titleKey) }}
         </th>
+        <th class="text-left text-autonomi">{{ $t('autonomi.column') }}</th>
       </tr>
     </thead>
     <tbody>
@@ -60,6 +62,7 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
         </td>
         <td>{{ torrent.name }}</td>
         <TableTorrent :torrent="torrent" />
+        <td><AutonomiBadge :torrent="torrent" /></td>
       </tr>
     </tbody>
   </v-table>

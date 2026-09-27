@@ -51,35 +51,29 @@ What that means now:
 
 ## Build status
 
-Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, **Phase 3 and Phase 4 are
-all complete and verified** (August 2026). §5.0a step 7 passed on all nine
-identity-asserting criteria. **Next: Phase 5 (Autonomi UI layer).**
+Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, **Phases 3, 4 and 5 are
+all complete and verified** (Aug–Sep 2026). §5.0a step 7 passed on all nine
+identity-asserting criteria. **Next: Phase 6 (live Autonomi backend).**
 
-Phase 3 is fully closed: the Transfers page renders live sidecar data,
-progress updates in real time, and **adding a magnet by clicking through the
-UI was exercised by hand and succeeded** (2026-08-24 session) — the last
-outstanding acceptance item.
+### Phase 5 — Publish is the only door (owner decision, 2026-09-27)
 
-### Phase 4 decisions — settled, and now shipped
-
-- **Persistence: VueTorrent's `pinia-persistence-plugin`, writing to both
-  `backendStorage` and `localStorage`** — mirroring `src/stores/vuetorrent.ts`.
-  **Not** the Tauri store plugin, which §6's brief names but which is not
-  installed anywhere (no `tauri-plugin-store` in `Cargo.toml`, no
-  `@tauri-apps/plugin-store` in `package.json`, no `store:*` capability) and
-  would drag Rust changes into a frontend-only phase. Pin status is a property
-  of the torrent, not of the machine, so `backendStorage` is also the better
-  fit: it follows the qBittorrent instance.
-- **The restart reconciliation in `useAutonomiStore` must stay keyed on the
-  non-persisted `sessionUploads` set.** A run-once flag looks equivalent and is
-  not: the watcher runs `immediate: true` at store creation while persistence
-  rehydrates asynchronously, so the flag burns before the persisted entries
-  arrive and a stranded upload reads `uploading` for ever. Do not "simplify".
-- **`autonomiService.ts` lives at `src/autonomi/autonomiService.ts`**, not
-  `src/services/`. It becomes a set of `invoke()` calls in Phase 6, and
-  `src/autonomi/` is the Tauri-bridge boundary; `src/services/` stays
-  qBittorrent territory. The store itself is `src/stores/useAutonomiStore.ts`,
-  registered in both the import and export blocks of `src/stores/index.ts`.
+- **AntTorrent has no private upload.** Storing on Autonomi exists so others
+  can download when no one is seeding; a private upload cannot serve them.
+  Every store is a public **Publish** via `publishPath()` in
+  `autonomiService.ts`. Do not add a private variant or a `public` flag
+  without the owner revisiting this (§3.5 of the spec).
+- The safety wall still applies to that one door: UI copy always says
+  "Publish"; `PublishConfirmDialog.vue` demands a per-item attestation every
+  time and a typed `PUBLISH` on the first publish (`hasPublished` in
+  `useAutonomiStore`); no Autonomi action is ever offered for a
+  multi-selection; the no-takedown statement stays in the dialog.
+- The store keeps the spec's status names (`pinned`, `uploading`, …); only
+  user-facing copy says "Published" / "Publishing".
+- AntTorrent's strings are in `src/locales/autonomi.en.json`, **not**
+  `en.json` — the upstream locale files are Tolgee-generated and are
+  overwritten wholesale on merge.
+- The wallet store (`src/stores/wallet.ts`) is a **mock**. Phase 6 ports
+  ant-ui's real one behind the same surface.
 
 **Sidecar startup lives in Rust's `setup()` hook, not the frontend.** Both
 `ensure_qbittorrent_running` and `ensure_daemon_running` are spawned there, so
@@ -233,7 +227,8 @@ is in `docs/PROGRESS.md`.
   player, and must be in the Phase 5 UI from the start, not retrofitted:**
   "Upload" always means private, "Publish" always means public, and the UI never
   uses one word where the other applies; public publishing is a **separate
-  door, never a toggle** on the private flow, and never a bulk action; per-item
+  door, never a toggle** on the private flow, and never a bulk action
+  (AntTorrent resolved this by having **no** private flow — see Phase 5 above); per-item
   rights attestation rather than a one-time global checkbox; a typed-confirmation
   ceremony on first publish. Autonomi has no takedown and no moderation, because
   there is no server — say so plainly in the UI.

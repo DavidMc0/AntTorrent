@@ -3,13 +3,13 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-08-31 · branch `re-parent-vuetorrent` · **pushed to
-`origin`** (`DavidMc0/AntTorrent`)
+**Last updated:** 2026-09-27 · branch `re-parent-vuetorrent` · Phase 5
+committed locally, **not yet pushed** to `origin` (`DavidMc0/AntTorrent`)
 
 ## Where we are
 
-**Phases 1, 1.5, 2a, 2b, 2c, §5.0a re-parenting, Phase 3 and Phase 4 are all
-complete and verified. Next: Phase 5 (Autonomi UI layer).**
+**Phases 1, 1.5, 2a, 2b, 2c, §5.0a re-parenting and Phases 3, 4 and 5 are all
+complete and verified. Next: Phase 6 (live Autonomi backend).**
 
 The tree is **VueTorrent v2.9.0** (Vite + Vue 3 + Vuetify 3) with ant-ui's
 `src-tauri/` on top, re-parented **in place** — Phase 1–2c history, `origin`
@@ -18,8 +18,9 @@ configured for deliberate upstream merges. The UI is upstream VueTorrent
 (252 files under `src/`); only 11 files there are ours, and most are not UI.
 
 Verified green: `vue-tsc` · `npm run build` → `vuetorrent/public` ·
-`npm test` **12 files / 59 tests** · `cargo check` · §5.0a step 7 on all nine
-identity-asserting criteria · Phase 3 live in the running app.
+`npm test` **12 files / 61 tests** · `cargo check` (last run Phase 3; no Rust
+changed since) · §5.0a step 7 on all nine identity-asserting criteria · Phase 3
+live in the running app · Phase 5 driven end-to-end in a browser (see below).
 
 **Phase 3 acceptance is fully closed.** Alongside the live transfer data and
 real-time progress, **adding a magnet link by clicking through the UI was
@@ -153,22 +154,115 @@ until Phase 5, so there is nothing to observe in the app.
 tests and the repo has no store-test precedent — but this is what caught
 defect 1 above, and it guards the invariant. Kept deliberately; safe to delete.
 
-## Next session — Phase 5 (Autonomi UI layer)
+## Phase 5 — COMPLETE (2026-09-27)
 
-Briefed in §6 of the spec. All six elements use the Phase 4 store and stubs:
-the Autonomi column on the transfers table (rightmost, `AutonomiBadge.vue`),
-sidebar Pinned / Not-pinned filters, `WalletButton` (ported from ant-ui, mock
-state is fine this phase), `PinConfirmDialog.vue` calling
-`autonomiService.uploadPath()`, `AutonomiDetailTab` for pinned torrents, and
-the pinned count in the status bar.
+Frontend only, stub data, no Rust changes.
 
-**Design the safety wall in from the start — do not retrofit it.** See the
-W@tch section in CLAUDE.md: "Upload" always means private and "Publish" always
-means public with the UI never substituting one for the other; public
-publishing is a separate door, never a toggle and never a bulk action;
-per-item rights attestation rather than a global checkbox; a typed-confirmation
-ceremony on first publish. This matters more for a torrent client than for the
-media player it was learned from.
+**Owner decision: AntTorrent only publishes.** Early in the session the owner
+chose "both doors" (private Upload + separate public Publish) on my
+recommendation, then rightly questioned it: the purpose of storing a torrent
+on Autonomi is that *others* can download it when no one seeds, and a private
+upload cannot serve anyone else until its data map is published — at which
+point it is public anyway. The private path was removed before commit.
+Recorded as a resolved block under §3.5 of the spec and in CLAUDE.md. This
+closes W@tch item 3 below and the "does a private upload write a beacon?"
+question it had raised.
+
+### What was built
+
+| Brief item | Where | Notes |
+|---|---|---|
+| (1) Autonomi column | `components/Autonomi/AutonomiBadge.vue`, wired into `TableView.vue` (rightmost column, teal header) **and** `ListTorrent.vue` / `GridTorrent.vue` | List is VueTorrent's default view, so a table-only column would be invisible to most users. States: blank while downloading · `Publish to Autonomi` · `Publishing…` · teal `Published` · `Interrupted — retry` · `—` for error/missing-files |
+| (2) Sidebar filters | `Navbar/SideWidgets/AutonomiFilter.vue`; state in `useAutonomiStore`; one clause in `stores/torrents.ts` | `Published (n)` / `Not published (n)`. Shows in the app-bar active-filters chip like the built-in filters |
+| (3) WalletButton | `components/Autonomi/WalletButton.vue`, far right of `TopContainer.vue`; mock `stores/wallet.ts` | Shows `0x1234…5678 12.50 ANT` when "connected". Phase 6 swaps the store internals |
+| (4) Confirm dialog | `Dialogs/PublishConfirmDialog.vue`, with `Autonomi/PinSummary.vue` + `composables/PinDetails.ts` | Name, file/folder, size, file count, quote to 2 dp, insufficient-balance block, wallet-connect prompt that resumes the flow; the safety-wall ceremony (below) |
+| (5) AutonomiDetailTab | `TorrentDetail/AutonomiDetailTab.vue`, tab added in `pages/TorrentDetail.vue` | Status, permanent address + copy, publish date; Publish / Retry button when not yet published |
+| (6) Published count | `Navbar.vue` sidebar footer | VueTorrent has no status bar; the footer under the torrent count is its equivalent |
+
+Plus: right-click `Publish to Autonomi…` on a single completed, unpublished
+torrent; teal `autonomi` theme colour; all strings in
+`src/locales/autonomi.en.json`.
+
+**The ceremony** (safety wall): a per-item rights attestation, unticked every
+time the dialog opens; a typed `PUBLISH` on the user's first publish
+(`hasPublished`, persisted); no Autonomi action for a multi-selection; the
+dialog states plainly that content becomes public, that node operators can
+find it, and that Autonomi has no takedown.
+
+### Deviations from the brief, with reasons
+
+1. **The confirm dialog is `PublishConfirmDialog.vue`**, not
+   `PinConfirmDialog.vue`, and the UI says "Publish" / "Published" rather than
+   "Pin" / "Pinned" — the safety wall's word discipline. Store status names
+   stay as the spec has them.
+2. **The detail tab shows for every completed torrent, not only published
+   ones**, so there is a second, non-badge place to publish or retry from. A
+   deep link to the tab of a torrent without one falls back to Overview.
+3. **Component paths follow VueTorrent's folders** (`components/Autonomi/`,
+   `components/Dialogs/`, `components/TorrentDetail/`) rather than §5.3's flat
+   `src/components/X.vue`. §5.3 also says follow VueTorrent's conventions; the
+   folders are that convention.
+4. **Status copy counts torrents, not "file(s)"**: `pinnedCount` counts
+   torrents, and a torrent can be thousands of files.
+5. **The publish runs in the store** (`useAutonomiStore.publish()`), not the
+   dialog, so it survives the dialog closing. The dialog closes on confirm and
+   a toast reports the outcome.
+6. **No cost is recorded on success.** `markPinned`'s `cost` means *paid*; the
+   stub only has a quote, and writing an estimate as if it were paid would be
+   wrong. Phase 6 must return the paid cost from the publish call.
+7. **"Interrupted — retry", not "resume"** — §3.7/§9.2 still has resumption
+   as an open question.
+8. **Approval copy says "your wallet may ask you to confirm more than once"**,
+   which is true under either answer to §4.4's open question.
+9. **"Available on Autonomi" (filter and badge) not built** — it needs the
+   discovery store's beacon cache, which does not exist until Phase 9.
+10. **`autonomiService.uploadPath()` was renamed `publishPath()`** — the name
+    now says what it does. Phase 4's note that Phase 6 "keeps the signatures"
+    applies to `publishPath` and `getQuote`.
+
+### How it was verified
+
+`vue-tsc` clean · `npm test` 12 files / 61 tests (2 new store tests: a publish
+running through to `pinned` and recording the first publish, and the list
+filter through the real torrents store) · `npm run build`.
+
+**Driven in a real browser:** Vite in `-m demo` mode (VueTorrent's
+`MockProvider`, no qBittorrent) under headless Edge via `playwright-core`,
+with polling paused and four mock torrents forced to 100% (the mock never
+produces exactly 1, and its torrent objects are frozen). Confirmed: badges
+appear only on completed torrents; the badge opens the full Publish dialog;
+Publish stays disabled with no wallet, then shows `Estimating cost…` →
+`0.05 ANT`, stays disabled through quote-only and attestation-only, enables
+only on `PUBLISH`; confirm → `Publishing…` → `Published` + toast + footer
+count; a second publish (via right-click) has no typed field but still needs
+the attestation; the right-click entry is absent for a published torrent and
+for a multi-selection; the sidebar filter narrows the list; the table's last
+header is `Autonomi`; the detail tab shows the address, or the Publish
+button when unpublished; pins, `hasPublished` and the wallet survive a
+reload. No page errors.
+
+**Not verified:** inside the Tauri shell against the real qBittorrent sidecar.
+Nothing here touches the transport, but the first `tauri dev` run should
+click through one publish by hand. The dev server also logs a
+`TypeError: isFunction is not a function` from Vite's pre-bundled Vuetify
+chunk (`VDefaultsProvider`); it comes from `node_modules/.vite/deps`, not
+`src/`, the app renders normally, and the production build is unaffected.
+Not investigated further.
+
+## Next session — Phase 6 (live Autonomi backend)
+
+Briefed in §6 of the spec, read with the §3.5 resolved block:
+
+- `publishPath()` → `dir_upload_public` / public `file_upload`, plus the
+  beacon (every stored torrent is public, so every publish writes one).
+- Return the **paid** cost from the publish and pass it to `markPinned`.
+- Port ant-ui's wallet store and AppKit over `src/stores/wallet.ts`, keeping
+  its surface (`address`, `antBalance`, `isConnected`, `connect`, `disconnect`).
+- The ⛔ items in CLAUDE.md still apply in full: treat 0 peers as failure,
+  expand the shrunk data map over ~12 MiB, and treat payment → finalise as the
+  highest-risk code in the phase. Develop on devnet, accept on mainnet.
+- Before starting: the candidate ant-core bump to 0.5.1 (`81a0a24`) and the
+  qBittorrent 5.2.3 bump are both "before Phase 6" items below.
 
 ## W@tch review (2026-08-31) — open items for the owner
 
@@ -191,10 +285,9 @@ so they are raised here rather than changed unilaterally:
    head covers content transitively, part of that machinery may be redundant.
    It is **not** a straight swap — our certificate is permanent and per-pin,
    an x0x head is neither — so the rule stands until you say otherwise.
-3. **Public vs private pinning.** Public upload leaks the root data map in
-   plaintext, so pinned torrent content becomes trawlable by node operators.
-   Arguably intended for a torrent client, but it should be an explicit,
-   stated decision.
+3. ~~**Public vs private pinning.**~~ **RESOLVED 2026-09-27 — public only.**
+   AntTorrent publishes; there is no private upload, because a private upload
+   cannot serve other downloaders. See Phase 5 above and §3.5 of the spec.
 
 Not relevant to us, for the record: the embedded range server, chunk LRU /
 prefetch tuning, the Android `HOME` shim, and the hot-wallet signing path
@@ -284,6 +377,11 @@ Note there is also a separately installed `antd.exe` under
 `daemon.pid` pointed at our sidecar.
 
 ## Loose ends, none blocking
+
+- The app bar still reads **"VueTorrent"** and `document.title` is set to
+  `VueTorrent` in `App.vue` — the §5.0a re-identification covered the Tauri
+  window title, not the in-page branding. Cosmetic, but it fails the "this is
+  AntTorrent" test.
 
 - `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.
 - Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.

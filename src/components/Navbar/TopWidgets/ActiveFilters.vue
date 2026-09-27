@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTorrentStore } from '@/stores'
+import { useAutonomiStore, useTorrentStore } from '@/stores'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,6 +17,7 @@ const {
   isTrackerFilterActive,
   trackerFilter
 } = storeToRefs(useTorrentStore())
+const { isAutonomiFilterActive, autonomiFilter } = storeToRefs(useAutonomiStore())
 
 const globalFilterActive = computed(
   () =>
@@ -24,7 +25,8 @@ const globalFilterActive = computed(
     (isStatusFilterActive.value && isStatusFilterPresent.value) ||
     (isCategoryFilterActive.value && isCategoryFilterPresent.value) ||
     (isTagFilterActive.value && isTagFilterPresent.value) ||
-    (isTrackerFilterActive.value && isTrackerFilterPresent.value)
+    (isTrackerFilterActive.value && isTrackerFilterPresent.value) ||
+    (isAutonomiFilterActive.value && isAutonomiFilterPresent.value)
 )
 
 const isTextFilterPresent = computed(() => textFilter.value.length > 0)
@@ -32,6 +34,7 @@ const isStatusFilterPresent = computed(() => statusFilter.value.length > 0)
 const isCategoryFilterPresent = computed(() => categoryFilter.value.length > 0)
 const isTagFilterPresent = computed(() => tagFilter.value.length > 0)
 const isTrackerFilterPresent = computed(() => trackerFilter.value.length > 0)
+const isAutonomiFilterPresent = computed(() => autonomiFilter.value.length > 0)
 
 const globalFilterColor = computed(() => (globalFilterActive.value ? 'active-global' : 'active-global-disabled'))
 const textFilterColor = computed(() => (isTextFilterActive.value ? 'active-text' : 'active-text-disabled'))
@@ -40,6 +43,12 @@ const statusFilterColor = computed(() => (isStatusFilterActive.value ? 'active-s
 const categoryFilterColor = computed(() => (isCategoryFilterActive.value ? 'active-category' : 'active-category-disabled'))
 const tagFilterColor = computed(() => (isTagFilterActive.value ? 'active-tag' : 'active-tag-disabled'))
 const trackerFilterColor = computed(() => (isTrackerFilterActive.value ? 'active-tracker' : 'active-tracker-disabled'))
+const autonomiFilterColor = computed(() => (isAutonomiFilterActive.value ? 'autonomi' : 'active-global-disabled'))
+const autonomiFilterLabel = computed(() =>
+  autonomiFilter.value.length === 1
+    ? t('autonomi.filter.active', { value: t(`autonomi.filter.labels.${autonomiFilter.value[0]}`) })
+    : t('autonomi.filter.multiple', { count: autonomiFilter.value.length })
+)
 
 const filterPresentCount = computed(
   () =>
@@ -47,7 +56,8 @@ const filterPresentCount = computed(
     Number(isStatusFilterPresent.value) +
     Number(isCategoryFilterPresent.value) +
     Number(isTagFilterPresent.value) +
-    Number(isTrackerFilterPresent.value)
+    Number(isTrackerFilterPresent.value) +
+    Number(isAutonomiFilterPresent.value)
 )
 
 const filterActiveCount = computed(
@@ -56,7 +66,8 @@ const filterActiveCount = computed(
     Number(isStatusFilterPresent.value && isStatusFilterActive.value) +
     Number(isCategoryFilterPresent.value && isCategoryFilterActive.value) +
     Number(isTagFilterPresent.value && isTagFilterActive.value) +
-    Number(isTrackerFilterPresent.value && isTrackerFilterActive.value)
+    Number(isTrackerFilterPresent.value && isTrackerFilterActive.value) +
+    Number(isAutonomiFilterPresent.value && isAutonomiFilterActive.value)
 )
 
 function toggleAllFilters() {
@@ -66,12 +77,14 @@ function toggleAllFilters() {
     isCategoryFilterActive.value = false
     isTagFilterActive.value = false
     isTrackerFilterActive.value = false
+    isAutonomiFilterActive.value = false
   } else {
     isTextFilterActive.value = true
     isStatusFilterActive.value = true
     isCategoryFilterActive.value = true
     isTagFilterActive.value = true
     isTrackerFilterActive.value = true
+    isAutonomiFilterActive.value = true
   }
 }
 
@@ -81,6 +94,7 @@ function resetAllFilters() {
   resetCategoryFilter()
   resetTagFilter()
   resetTrackerFilter()
+  resetAutonomiFilter()
 }
 
 function toggleTextFilter() {
@@ -121,6 +135,14 @@ function toggleTrackerFilter() {
 
 function resetTrackerFilter() {
   trackerFilter.value = []
+}
+
+function toggleAutonomiFilter() {
+  isAutonomiFilterActive.value = !isAutonomiFilterActive.value
+}
+
+function resetAutonomiFilter() {
+  autonomiFilter.value = []
 }
 </script>
 
@@ -212,6 +234,13 @@ function resetTrackerFilter() {
           {{ t('navbar.top.active_filters.multiple_tracker', trackerFilter.length) }}
         </v-chip>
       </template>
+
+      <v-chip v-if="isAutonomiFilterPresent" :color="autonomiFilterColor" variant="elevated" closable @click:close="resetAutonomiFilter()">
+        <template v-slot:prepend>
+          <v-icon class="mr-1" @click="toggleAutonomiFilter()">{{ isAutonomiFilterActive ? 'mdi-filter' : 'mdi-filter-off' }} </v-icon>
+        </template>
+        {{ autonomiFilterLabel }}
+      </v-chip>
     </div>
   </v-menu>
 </template>

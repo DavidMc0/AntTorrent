@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { useTorrentStore } from './torrents'
 import { useAutonomiStore } from './useAutonomiStore'
@@ -71,5 +71,53 @@ describe('useAutonomiStore', () => {
     await nextTick()
 
     expect(autonomi.getPin('aaa').address).toBe('deadbeef')
+  })
+})
+
+describe('useAutonomiStore — Phase 5', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('publishes through to pinned and records the first publish', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1)]
+    await nextTick()
+    expect(autonomi.hasPublished).toBe(false)
+
+    const publishing = autonomi.publish('aaa', '/data/aaa')
+    expect(autonomi.getPin('aaa').status).toBe('uploading')
+
+    await vi.runAllTimersAsync()
+    await publishing
+
+    expect(autonomi.getPin('aaa').status).toBe('pinned')
+    expect(autonomi.getPin('aaa').address).toMatch(/^[0-9a-f]{64}$/)
+    expect(autonomi.hasPublished).toBe(true)
+  })
+
+  it('filters the transfer list by pin state', async () => {
+    const torrents = useTorrentStore()
+    const autonomi = useAutonomiStore()
+    torrents.torrents = [torrent('aaa', 1), torrent('bbb', 1), torrent('ccc', 0.5)]
+    await nextTick()
+    autonomi.markPinned('aaa', 'deadbeef')
+
+    expect(torrents.filteredTorrents.map(t => t.hash)).toEqual(['aaa', 'bbb', 'ccc'])
+
+    autonomi.autonomiFilter = ['pinned']
+    expect(torrents.filteredTorrents.map(t => t.hash)).toEqual(['aaa'])
+
+    autonomi.autonomiFilter = ['notPinned']
+    expect(torrents.filteredTorrents.map(t => t.hash)).toEqual(['bbb'])
+
+    autonomi.isAutonomiFilterActive = false
+    expect(torrents.filteredTorrents.map(t => t.hash)).toEqual(['aaa', 'bbb', 'ccc'])
+
+    expect(autonomi.pinnedCount).toBe(1)
+    expect(autonomi.notPinnedCount).toBe(1)
   })
 })

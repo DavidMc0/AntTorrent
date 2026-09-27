@@ -1,0 +1,78 @@
+{
+  "autonomi": {
+    "column": "Autonomi",
+    "badge": {
+      "publish": "Publish to Autonomi",
+      "publishing": "Publishing…",
+      "published": "Published",
+      "interrupted": "Interrupted — retry",
+      "unavailable": "—",
+      "publishedTooltip": "Published on Autonomi. Anyone can find and download it."
+    },
+    "filter": {
+      "title": "Autonomi",
+      "pinned": "Published ({count})",
+      "notPinned": "Not published ({count})",
+      "labels": {
+        "pinned": "Published",
+        "notPinned": "Not published"
+      },
+      "active": "Autonomi: {value}",
+      "multiple": "Autonomi: {count} filters"
+    },
+    "statusBar": "No torrents published on Autonomi | 1 torrent published on Autonomi | {n} torrents published on Autonomi",
+    "wallet": {
+      "connect": "Connect Wallet",
+      "disconnect": "Disconnect",
+      "balance": "{balance} ANT",
+      "mockNotice": "Mock wallet — WalletConnect arrives in Phase 6",
+      "connectPrompt": "Connect a wallet to pay for storage on Autonomi."
+    },
+    "dialog": {
+      "estimating": "Estimating cost…",
+      "quoteFailed": "Could not estimate the cost. Try again.",
+      "estimatedCost": "Estimated cost",
+      "cost": "{cost} ANT",
+      "size": "Size",
+      "files": "Files",
+      "folder": "Folder",
+      "file": "Single file",
+      "insufficientBalance": "Insufficient ANT balance. Running nodes earns ANT automatically.",
+      "multipleApprovals": "Your wallet may ask you to confirm more than once.",
+      "publish": {
+        "title": "Publish to Autonomi",
+        "public": "Publishing makes this content public. Anyone can find and download it — including node operators trawling the network.",
+        "permanent": "It cannot be removed. Autonomi has no takedown and no moderation, because there is no server — not you, not us, not anyone.",
+        "wallet": "Publishing creates a permanent public record on Autonomi linking your wallet address to this content. This cannot be undone.",
+        "attest": "I have the right to publish “{name}” publicly, and I understand it can never be removed.",
+        "typePrompt": "This is your first publish. Type {word} to confirm.",
+        "typeWord": "PUBLISH",
+        "confirm": "Publish"
+      }
+    },
+    "toast": {
+      "published": "“{name}” published to Autonomi",
+      "interrupted": "Publishing “{name}” to Autonomi was interrupted"
+    },
+    "menu": {
+      "publish": "Publish to Autonomi…"
+    },
+    "detail": {
+      "tab": "Autonomi",
+      "status": "Status",
+      "statuses": {
+        "unpinned": "Not published",
+        "uploading": "Publishing…",
+        "pinned": "Published",
+        "interrupted": "Interrupted"
+      },
+      "address": "Permanent address",
+      "addressHint": "Anyone with this address can download the content.",
+      "publishedAt": "Published",
+      "costPaid": "Cost paid",
+      "copy": "Copy",
+      "publishBody": "Publishing makes this content permanently available to everyone, so it can still be downloaded when no one is seeding. It cannot be undone.",
+      "retry": "Retry"
+    }
+  }
+}

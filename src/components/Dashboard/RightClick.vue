@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import RightClickMenu from '@/components/Core/RightClickMenu'
 import ConfirmDeleteDialog from '@/components/Dialogs/ConfirmDeleteDialog.vue'
+import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
 import MoveTorrentDialog from '@/components/Dialogs/MoveTorrentDialog.vue'
 import RenameTorrentDialog from '@/components/Dialogs/RenameTorrentDialog.vue'
 import ShareLimitDialog from '@/components/Dialogs/ShareLimitDialog.vue'
 import SpeedLimitDialog from '@/components/Dialogs/SpeedLimitDialog.vue'
-import { useDashboardStore, useDialogStore, useMaindataStore, usePreferenceStore, useTorrentStore } from '@/stores'
+import { useAutonomiStore, useDashboardStore, useDialogStore, useMaindataStore, usePreferenceStore, useTorrentStore } from '@/stores'
 import { RightClickMenuEntryType } from '@/types/vuetorrent'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -23,6 +24,7 @@ const dialogStore = useDialogStore()
 const maindataStore = useMaindataStore()
 const preferenceStore = usePreferenceStore()
 const torrentStore = useTorrentStore()
+const autonomiStore = useAutonomiStore()
 
 const isMultiple = computed(() => dashboardStore.selectedTorrents.length > 1)
 const hashes = computed(() => dashboardStore.selectedTorrents)
@@ -30,6 +32,11 @@ const hash = computed(() => hashes.value[0])
 const torrent = computed(() => torrentStore.getTorrentByHash(hash.value))
 const torrents = computed(() => dashboardStore.selectedTorrents.map(torrentStore.getTorrentByHash).filter(torrent => !!torrent))
 const availableCategories = computed(() => [{ name: '' }, ...maindataStore.categories])
+
+// AntTorrent: Publish is single-torrent only — never a bulk action.
+const canPublish = computed(
+  () => !isMultiple.value && !!torrent.value && torrent.value.progress >= 1 && ['unpinned', 'interrupted'].includes(autonomiStore.getPin(hash.value).status)
+)
 
 async function resumeTorrents() {
   await torrentStore.resumeTorrents(hashes)
@@ -286,6 +293,12 @@ const menuData = computed<RightClickMenuEntryType[]>(() => [
     text: t('dashboard.right_click.export', dashboardStore.selectedTorrents.length),
     icon: isMultiple.value ? 'mdi-download-multiple' : 'mdi-download',
     action: exportTorrents
+  },
+  {
+    text: t('autonomi.menu.publish'),
+    icon: 'mdi-earth',
+    hidden: !canPublish.value,
+    action: () => dialogStore.createDialog(PublishConfirmDialog, { hash: hash.value })
   },
   {
     text: t('dashboard.right_click.info'),

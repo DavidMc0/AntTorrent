@@ -17,6 +17,7 @@ import { useSidecarsStore } from './sidecars'
 import { useTorrentDetailStore } from './torrentDetail'
 import { useTorrentStore } from './torrents'
 import { useVueTorrentStore } from './vuetorrent'
+import { useWalletStore } from './wallet'
 
 export {
   useAddTorrentStore,
@@ -37,5 +38,6 @@ export {
   useSidecarsStore,
   useTorrentDetailStore,
   useTorrentStore,
-  useVueTorrentStore
+  useVueTorrentStore,
+  useWalletStore
 }

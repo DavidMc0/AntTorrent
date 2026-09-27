@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { useDashboardStore, useNavbarStore, useVueTorrentStore } from '@/stores'
+import { useAutonomiStore, useDashboardStore, useNavbarStore, useVueTorrentStore } from '@/stores'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
+import AutonomiFilter from './SideWidgets/AutonomiFilter.vue'
 import BottomActions from './SideWidgets/BottomActions.vue'
 import CurrentSpeed from './SideWidgets/CurrentSpeed.vue'
 import FilterSelect from './SideWidgets/FilterSelect.vue'
@@ -12,6 +13,7 @@ import ActiveFilters from './TopWidgets/ActiveFilters.vue'
 import TopContainer from './TopWidgets/TopContainer.vue'
 
 const router = useRouter()
+const autonomiStore = useAutonomiStore()
 const dashboardStore = useDashboardStore()
 const { isDrawerOpen } = storeToRefs(useNavbarStore())
 const { isDrawerRight, showCurrentSpeed, showSpeedGraph, showAlltimeStat, showSessionStat, showFreeSpace } = storeToRefs(useVueTorrentStore())
@@ -52,9 +54,20 @@ const goHome = () => {
         <FilterSelect />
       </v-list-item>
 
+      <v-list-item>
+        <AutonomiFilter />
+      </v-list-item>
+
       <v-list-item density="compact">
         <div class="d-flex justify-center text-accent text-select">
           {{ dashboardStore.torrentCountString }}
+        </div>
+      </v-list-item>
+
+      <v-list-item density="compact">
+        <div class="d-flex justify-center align-center text-autonomi text-select text-caption">
+          <v-icon icon="mdi-cloud-check" size="small" class="mr-1" />
+          {{ $t('autonomi.statusBar', autonomiStore.pinnedCount) }}
         </div>
       </v-list-item>
     </v-list>

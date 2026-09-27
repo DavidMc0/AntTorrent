@@ -12,6 +12,9 @@ import ru from './ru.json'
 import tr from './tr.json'
 import zh_hans from './zh-Hans.json'
 import zh_hant from './zh-Hant.json'
+// AntTorrent's own strings live apart from the Tolgee-managed upstream files,
+// which are regenerated wholesale and would drop anything added to them.
+import autonomi_en from './autonomi.en.json'
 
 type LocaleDef = { title: string; value: Locales }
 
@@ -51,7 +54,7 @@ export const LOCALES: LocaleDef[] = [
 
 export const messages: Record<Locales, any> = {
   [Locales.CS]: cs,
-  [Locales.EN]: en,
+  [Locales.EN]: { ...en, ...autonomi_en },
   [Locales.ES]: es,
   [Locales.FR]: fr,
   [Locales.HU]: hu,

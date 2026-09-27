@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutonomiBadge from '@/components/Autonomi/AutonomiBadge.vue'
 import { DashboardPropertyType } from '@/constants/vuetorrent'
 import { useVueTorrentStore } from '@/stores'
 import { useDashboardStore } from '@/stores/dashboard'
@@ -73,6 +74,7 @@ const stateColor = computed(() => current.value.colors[`torrent-${props.torrent.
         <template v-for="ppt in torrentProperties">
           <component v-if="ppt.props" :is="getComponent(ppt.type)" :torrent="torrent" v-bind="ppt.props" />
         </template>
+        <AutonomiBadge :torrent="torrent" />
       </div>
     </v-card-text>
   </v-card>
