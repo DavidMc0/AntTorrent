@@ -24,7 +24,7 @@
 import { Torrent } from '@/types/vuetorrent'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { formatUnits } from 'viem'
-import { payForMerkleTree, payForQuotes, RawPayment, SerializedPoolCommitment } from './payment'
+import { merkleWorstCaseAtto, payForMerkleTree, payForQuotes, RawPayment, SerializedPoolCommitment } from './payment'
 import { getWagmiConfig } from './wallet'
 
 /** What `prepare_publish` returns (`PublishQuote` in publish_ops.rs). */
@@ -91,18 +91,9 @@ function fakeAddress(): string {
 
 const toAnt = (atto: bigint) => Number(formatUnits(atto, 18))
 
-/**
- * Upper bound for a Merkle publish: per batch the contract charges one pool,
- * at most the most expensive pool; summed over batches.
- */
+/** Upper bound for a Merkle publish: each batch's worst case, summed. */
 function merkleUpperBoundAtto(batches: RawQuote['merkle_batches']): bigint {
-  return batches.reduce((total, batch) => {
-    const maxPool = batch.pool_commitments.reduce((max, pool) => {
-      const sum = pool.candidates.reduce((s, c) => s + BigInt(c.amount), 0n)
-      return sum > max ? sum : max
-    }, 0n)
-    return total + maxPool
-  }, 0n)
+  return batches.reduce((total, batch) => total + merkleWorstCaseAtto(batch.depth, batch.pool_commitments), 0n)
 }
 
 // ── API ──

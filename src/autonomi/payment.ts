@@ -150,6 +150,29 @@ export async function payForQuotes(wagmiConfig: any, payments: RawPayment[]): Pr
 }
 
 /**
+ * Worst-case cost of one Merkle batch, in atto.
+ *
+ * The PaymentVault charges the winning pool `median16(prices) * 2^depth`
+ * (upper median, index 8 of 16), split across `depth` winning nodes. Which
+ * pool wins is only known on-chain, so the worst case is the maximum across
+ * pools. Mirrors evmlib's `estimate_merkle_payment_cost`.
+ *
+ * ant-ui approved the most expensive pool's *sum* instead. On the devnet
+ * (2026-09-27, depth 7, 16 x 0.01171875 ANT) that approved 0.1875 ANT against
+ * a real charge of 1.5 ANT, and `payForMerkleTree` reverted with
+ * `ERC20InsufficientAllowance` on the first per-node transfer (1.5 / 7).
+ */
+export function merkleWorstCaseAtto(depth: number, poolCommitments: SerializedPoolCommitment[]): bigint {
+  const multiplier = 1n << BigInt(depth)
+  return poolCommitments.reduce((max, pool) => {
+    const prices = pool.candidates.map(c => BigInt(c.amount)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    if (prices.length === 0) return max
+    const cost = prices[Math.floor(prices.length / 2)] * multiplier
+    return cost > max ? cost : max
+  }, 0n)
+}
+
+/**
  * Pay for merkle tree via the PaymentVault contract (merkle path).
  * Single transaction for all chunks — lower gas for large uploads.
  */
@@ -164,12 +187,7 @@ export async function payForMerkleTree(wagmiConfig: any, depth: number, poolComm
     }))
   }))
 
-  const maxPoolCost = commitments.reduce((max, pc) => {
-    const poolTotal = pc.candidates.reduce((sum, c) => sum + c.amount, 0n)
-    return poolTotal > max ? poolTotal : max
-  }, 0n)
-
-  let gasSpent = await ensureAllowance(wagmiConfig, maxPoolCost)
+  let gasSpent = await ensureAllowance(wagmiConfig, merkleWorstCaseAtto(depth, poolCommitments))
 
   const hash = await writeContract(wagmiConfig, {
     abi: paymentVaultAbi,

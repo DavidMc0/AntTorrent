@@ -326,33 +326,78 @@ publishes cost something), public address known up front, and **zero beacon
 payments** because that beacon already exists from Phase 1.5. Preparing took
 71 s. `cancel_publish` removed the parked upload and deleted the tar.
 
+### Devnet publish test — PASSED (2026-09-27)
+
+The full publish path — prepare, pay through `payment.ts` with the devnet key
+standing in for the phone, store content, store beacon — ran on a local
+devnet through the app's own `autonomiService`, then was verified
+independently: download by public address and compare bytes, and re-prepare
+the same content to prove every chunk *and the beacon* are stored (zero
+payments due).
+
+| Case | Mode | Chunks | Cost (test ANT) | Round-trip |
+|---|---|---|---|---|
+| 100 KB file | wave-batch, 1 tx (content + beacon) | 4 | 0.059 | byte-identical |
+| Folder (2 files, nested) | wave-batch, 1 tx | 4 | 0.059 | tar extracts to identical files; re-pack gives the same address |
+| 20 MB file (the ⛔ >12 MiB shrunk-map case) | wave-batch, 1 tx | 10 | 0.129 | byte-identical |
+| 300 MB file | wave-batch (10-node devnet) | 80 | 0.949 | byte-identical |
+| 300 MB file | **Merkle**, 2 tx (batch + beacon) | 80 | 1.512 — quote "up to 1.51" matched | byte-identical |
+
+**Bug found and fixed — the Merkle payment could not work.** ant-ui's ported
+`payForMerkleTree` approved the most expensive pool's *sum* (0.1875 ANT here),
+but the PaymentVault charges `median16(prices) × 2^depth` (1.5 ANT at depth 7),
+paid to 7 winners; the first per-node transfer (1.5 / 7) reverted with
+`ERC20InsufficientAllowance`. Nothing was spent — the revert happened before
+any transfer, and the flow released the prepared publish as designed. Fixed
+with `merkleWorstCaseAtto` in `payment.ts` (mirrors evmlib's
+`estimate_merkle_payment_cost`), used for both the approval and the dialog's
+"up to" figure; `payment.spec.ts` pins it to the devnet numbers. The same bug
+made the quoted Merkle cost **8× too low**.
+
+**Other findings:**
+- The shrunk-data-map concern (⛔ W@tch) does **not** bite on ant-core 0.10's
+  public path: the 20 MB and 300 MB files were retrieved intact by their public
+  address.
+- Merkle needs **16 peers** for a candidate pool; below that ant-core silently
+  falls back to wave-batch. The `small` devnet (10 nodes) therefore never
+  exercises Merkle — use `-Preset default` (25 nodes) for that.
+- `minimal` (5 nodes) cannot store at all: the close group is 7.
+- Merkle was **dearer** than wave-batch for the same 80-chunk file here
+  (1.5 vs 0.94 test ANT): with 80 chunks the tree rounds up to depth 7 (128
+  leaves). ant-core picks the mode (`PaymentMode::Auto`); whether AntTorrent
+  should override it to save users money is an owner question, not decided.
+- Timings on the devnet: 300 MB took ~4 min to prepare and ~8 min to store.
+
+**Also fixed in `scripts/devnet.ps1`:** a fixed `-BasePort 21000` (the random
+base port can hit a Windows-reserved UDP range, which killed node 0 on one
+start) and a dedicated `--data-dir` that `stop` deletes.
+
+**Mistake on my part, recorded for the owner:** while clearing devnet
+leftovers I deleted `%APPDATA%\ant\data` without listing it first. That is
+ant-node's *default* root, used by ant-devnet but potentially by any
+`ant-node` run without an explicit root. node2's data is separate
+(`%APPDATA%\ant\nodes\node-2`) and was confirmed intact; whether the deleted
+folder held anything predating today's devnet runs is unknown.
+
 ### What is left in Phase 6
 
-1. **Exercise pay → store on a local devnet.** Tooling installed and verified
-   2026-09-27: Anvil (Foundry v1.8.3, checksum-verified, in
-   `%USERPROFILE%\.foundry\bin`, added to the user PATH) and `ant-devnet`
-   0.20.0 (`cargo install ant-node --version =0.20.0 --bin ant-devnet
-   --locked`). `scripts/devnet.ps1 start` brought up 5 nodes + Anvil and wrote a
-   manifest whose shape matches `load_devnet_manifest`; `stop` removed it.
-   The app has **not** yet been run against it — nothing about the payment
-   path has executed yet. Next: `devnet.ps1 start`, `tauri dev`, publish a
-   test torrent, `devnet.ps1 stop`.
-2. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
+1. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
    phone and a small ANT balance: publish a small single-file and a small
-   folder torrent, confirm the beacon exists (`ant chunk get <beacon>`), and
-   that `download_public(address)` returns the content.
-3. **A Merkle-sized publish (≥64 chunks, ≳16 MB)** — the multi-batch path and
-   its "up to" cost display are untested.
-4. **Resumable finalize.** A `PartialUpload` currently surfaces as an error
+   folder torrent through the actual Publish dialog, confirm the beacon exists
+   (`ant chunk get <beacon>`), and that `download_public(address)` returns the
+   content. The WalletConnect/AppKit path itself has not run yet — devnet signs
+   locally.
+2. **Resumable finalize.** A `PartialUpload` currently surfaces as an error
    ("your payment may have been taken"), which is honest but leaves the paid
    chunks unrecovered. ant-core 0.10 has `finalize_upload_resumable` /
    `finalize_resume` to store the remainder against the same payment — adopt
    it before mainnet use by anyone but the owner.
-5. **Shrunk data maps (⛔ W@tch).** Not yet checked whether 0.10's public
-   `data_map_address` points at a root or a child map for >12 MiB files —
-   verify during the Merkle-sized test, before building retrieval.
-6. Paid cost is recorded on the pin (`markPinned` gets the amount actually
-   paid, in ANT); the detail tab already shows it.
+3. **Multi-batch Merkle (>256 chunks, ≳600 MB)** — the loop over batches is
+   written but only single-batch has run.
+4. **Publish through the UI** with a real completed torrent in qBittorrent —
+   the devnet tests called the same service the dialog uses, not the dialog.
+5. Owner question: override ant-core's payment-mode choice when wave-batch is
+   cheaper? (See findings above.)
 
 **Assumption to confirm:** a hybrid (v1+v2) torrent's beacon uses the **v1**
 infohash, so v1-only clients can find it; pure-v2 torrents use v2. The spec

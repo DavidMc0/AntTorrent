@@ -74,6 +74,10 @@ identity-asserting criteria. **Next: Phase 6 (live Autonomi backend).**
   `dir_upload_public` is an Autonomi 1.0 API. `publish_ops.rs` packs sorted
   entries with fixed mode/mtime/uid, so the same folder always has the same
   address. Symlinks are refused.
+- **Merkle cost is `median16(prices) × 2^depth` per batch** (upper median of
+  the 16 candidates, max across pools), not the pool's sum. ant-ui's port
+  approved the sum and every Merkle payment reverted; `merkleWorstCaseAtto` in
+  `payment.ts` is the one place this is computed. Verified on devnet.
 - **A beacon is only ever written after the content has stored.** It claims
   "this torrent is on Autonomi"; it must never exist for content that failed.
 - AntTorrent's strings are in `src/locales/autonomi.en.json`, **not**

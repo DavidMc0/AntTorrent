@@ -382,6 +382,8 @@ ant-core selects payment mode automatically based on total chunk count across th
 - Auto mode (default): Merkle batch payment for 64+ chunks (roughly 16MB+); single payment per chunk below that threshold.
 - The beacon and certificate add at most 2–3 chunks total. For large uploads already using Merkle mode, this is absorbed. For small uploads, the extra chunks are handled by the same single-payment flow with no mode change.
 
+> ℹ **Corrected (2026-09-27, measured on a local devnet with ant-core 0.10).** The threshold is still 64 chunks, but chunks are ~2–4 MB, so Merkle starts around **150–250 MB**, not 16 MB (a 300 MB file is 80 chunks). Merkle also needs **16 peers** for a candidate pool and silently falls back to wave-batch below that. The contract charges a Merkle batch `median16(candidate prices) × 2^depth`, so a batch that rounds up to the next power of two can cost *more* than wave-batch for the same content (80 chunks: 1.5 vs 0.94 test ANT). The beacon is never absorbed into a Merkle batch — see §4.4.
+
 ### 4.6 Cost estimation
 
 Before any upload, the Rust backend estimates total cost via the **ant-core SDK**, in `autonomi_ops.rs`. ant-ui already implements this as the `estimate_file_cost` Tauri command; extend that rather than adding a new path. This estimate includes all chunks — main content, certificate, and beacon — and is displayed in the pin confirm dialog.

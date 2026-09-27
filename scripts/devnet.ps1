@@ -1,6 +1,8 @@
-# Local Autonomi devnet for AntTorrent's Phase 6 development loop.
+﻿# Local Autonomi devnet for AntTorrent's Phase 6 development loop.
 #
 #   .\scripts\devnet.ps1 start     # start nodes + Anvil, write the manifest
+#                                  (default preset 'small': 'minimal' has 5 nodes, fewer
+#                                  than the 7-peer close group ant-core needs to store)
 #   .\scripts\devnet.ps1 status
 #   .\scripts\devnet.ps1 stop      # stop everything and REMOVE the manifest
 #
@@ -21,7 +23,12 @@ param(
     [ValidateSet('start', 'stop', 'status')]
     [string]$Action = 'start',
     [ValidateSet('minimal', 'small', 'default')]
-    [string]$Preset = 'minimal'
+    [string]$Preset = 'small',
+    # Fixed, not random: ant-devnet's random base port (20000-60000) can land
+    # in a Windows-reserved UDP range (`netsh int ipv4 show excludedportrange
+    # protocol=udp`), and node 0 then fails with "Failed to create transport".
+    # 21000 is below every reserved block seen on the dev machine.
+    [int]$BasePort = 21000
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +38,11 @@ $Manifest = Join-Path $AntDataDir 'devnet-manifest.json'
 $PidFile = Join-Path $AntDataDir 'anttorrent-devnet.pid'
 $LogFile = Join-Path $env:TEMP 'anttorrent-devnet.log'
 $FoundryBin = Join-Path $env:USERPROFILE '.foundry\bin'
+# Dedicated node data dir. Without --data-dir, ant-devnet uses ant-node's
+# default root (%APPDATA%\ant\data), which is shared with any other ant-node
+# run. `stop` force-kills ant-devnet, so its own cleanup never runs; the script
+# deletes this directory itself, and only this directory.
+$DevnetData = Join-Path $env:LOCALAPPDATA 'anttorrent-devnet'
 
 function Get-DevnetProcess {
     if (-not (Test-Path $PidFile)) { return $null }
@@ -49,6 +61,11 @@ function Stop-Devnet {
     }
     Remove-Item $PidFile, $Manifest -ErrorAction SilentlyContinue
     Write-Host 'Manifest removed - AntTorrent will use mainnet again'
+    if (Test-Path $DevnetData) {
+        Start-Sleep -Seconds 1  # let the killed processes release their files
+        Remove-Item $DevnetData -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "Devnet data removed ($DevnetData)"
+    }
 }
 
 switch ($Action) {
@@ -79,7 +96,7 @@ switch ($Action) {
         Remove-Item $Manifest -ErrorAction SilentlyContinue
 
         $proc = Start-Process -FilePath 'ant-devnet' `
-            -ArgumentList '--preset', $Preset, '--enable-evm', '--manifest', "`"$Manifest`"" `
+            -ArgumentList '--preset', $Preset, '--enable-evm', '--base-port', $BasePort, '--data-dir', "`"$DevnetData`"", '--manifest', "`"$Manifest`"" `
             -RedirectStandardOutput $LogFile -RedirectStandardError "$LogFile.err" `
             -WindowStyle Hidden -PassThru
         Set-Content -Path $PidFile -Value $proc.Id
