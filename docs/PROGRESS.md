@@ -3,13 +3,48 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-11-01 · branch `re-parent-vuetorrent` · last commit
-`516857f6` (2026-09-27, Phase 6 devnet pass) · Phase 6 work in progress ·
-spec now **v1.2** (discovery re-based on pointers)
+**Last updated:** 2026-11-01 (end of session) · branch `re-parent-vuetorrent`,
+pushed to `origin` · Phase 6 work in progress · spec **v1.2**
 
-## 2026-11-01 — Autonomi review and discovery decision (docs only)
+## Start here next session
 
-No code changed. Reviewed what Autonomi shipped since our 2026-09-27 pin.
+**Where Phase 6 stands.**
+- **Done:** steps 0 and 0b of "What is left in Phase 6" below — the
+  ant-core 0.14 bump, then the hybrid manifest format with the cheaper
+  payment mode inside a memory budget. Both are green on devnet.
+- **Also fixed this session:**
+  - qBittorrent's update popup (wrong setting key);
+  - a startup race that could leave the app disconnected from qBittorrent;
+  - the devnet publish suite is now committed as
+    `scripts/devnet-publish-suite.mjs`.
+
+**Next, in order** (items in "What is left in Phase 6"):
+1. **Item 4 — publish a real completed torrent through the Publish dialog**
+   on devnet. The suite calls the same service the dialog uses, but not the
+   dialog itself. Free, and the last check before mainnet.
+2. **Item 2 — resumable finalize.** A part that stores only partially must
+   not lose its payment; check what ant-core 0.14 offers first.
+3. **Item 1 — mainnet acceptance.** This needs the owner's phone wallet and
+   a small ANT balance.
+
+**Loose ends found this session, none blocking:**
+- **ESLint can't run:** `.eslintrc.cjs` references
+  `@vue/typescript/recommended`, which isn't installed.
+- **Plain `tsc` flags one error** in `src/autonomi/wallet.ts` (AppKit type).
+  It predates this session.
+- **Unverified:** the sanitiser on real non-Windows filenames, and reading
+  a publish with the `ant` CLI.
+
+This session's commits, oldest first: `4777dd53` spec v1.2 decisions ·
+`4770722f` ant-core 0.14 bump · `c1f2ed95` devnet suite · `43220b28`
+qBittorrent update check · `378bbf4b` hybrid manifest · `704c10a9`
+qBittorrent startup race.
+
+## 2026-11-01 — Autonomi review and discovery decision
+
+Reviewed what Autonomi shipped since our 2026-09-27 pin. (The decisions
+below were docs-only; the code work that followed is recorded under
+"What is left in Phase 6".)
 
 **We are four releases behind, and the protocol moved twice.** Current is
 **ant-core 0.14.0** (2026-10-22) with **ant-cli 0.3.12** (2026-10-23);
