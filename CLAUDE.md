@@ -352,6 +352,13 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   `%APPDATA%\ant\devnet-manifest.json` exists, and `stop` is what deletes it.
   On devnet the manifest's funded key signs *through the external-signer
   path*, so devnet exercises the same payment code as mainnet.
+  **The regression check is `node scripts/devnet-publish-suite.mjs`.** It
+  drives the running app (`tauri dev` with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`) through
+  its own `autonomiService`, then checks every case for a byte-identical
+  download and nothing due on re-prepare. The run steps are in its header. It
+  refuses to run without a devnet manifest, because it pays without asking.
+  Re-run it after any ant-core bump or change to the publish path.
 - **Mainnet remains the acceptance environment.** Nothing is signed off on
   devnet alone. Test artifacts are tiny (beacons 37–49 bytes, certificates a few
   hundred), so keep a small ANT balance and always keep the cost-estimate call

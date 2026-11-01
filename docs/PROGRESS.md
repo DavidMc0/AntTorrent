@@ -504,6 +504,10 @@ folder held anything predating today's devnet runs is unknown.
      300 MiB ≈ 11–12 min end to end.
    - **Re-publishing already-stored content under a new infohash** paid only
      for the new beacon (0.0117), confirming content deduplication.
+   - The suite is committed as **`scripts/devnet-publish-suite.mjs`**
+     (`playwright-core` 1.56.1 added as an exact dev dependency; it attaches
+     to the app's WebView2 and downloads no browsers). Run steps are in its
+     header.
 0b. **(Added 2026-11-01) Implement the hybrid manifest publish format and
    the cheaper-payment-mode rule** (spec §4.1) in `publish_ops.rs` /
    `payment.ts`, on devnet. Also before item 1: the format fixes published
