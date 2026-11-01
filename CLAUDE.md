@@ -4,7 +4,7 @@ Read this file at the start of every session. It orients you; it is not the spec
 
 ## Source of truth
 
-**`docs/SPECIFICATION.md` (currently v1.1) is the single source of truth.** It
+**`docs/SPECIFICATION.md` (currently v1.2) is the single source of truth.** It
 supersedes every earlier spec — including the v0.4 `.docx`, any plan document in
 `docs/`, and anything stated in a previous conversation. Read it before making
 changes. Sections 2 (Architecture), 5 (Repository map) and 6 (Build phases) are
@@ -69,11 +69,19 @@ identity-asserting criteria. **Next: Phase 6 (live Autonomi backend).**
   multi-selection; the no-takedown statement stays in the dialog.
 - The store keeps the spec's status names (`pinned`, `uploading`, …); only
   user-facing copy says "Published" / "Publishing".
-- **Folders are published as a deterministic tar** (owner decision,
-  2026-09-27): ant-core 0.10 has no directory upload — the spec's
-  `dir_upload_public` is an Autonomi 1.0 API. `publish_ops.rs` packs sorted
-  entries with fixed mode/mtime/uid, so the same folder always has the same
-  address. Symlinks are refused.
+- **Every publish is a hybrid manifest** (owner decision, 2026-11-01,
+  superseding tar-only; spec §4.1):
+  - It is an ADR-0006 `.ant` manifest stored as one raw chunk, whose address
+    is the torrent's address.
+  - Files ≥ 128 MiB are published individually; the rest go into one
+    deterministic tar bundle. `publish_ops.rs` packs sorted entries with
+    fixed mode/mtime/uid. Symlinks are refused.
+  - Entry paths go through the `anttorrent-paths-v1` sanitiser. Never store
+    a rename table, and never change the sanitiser or `SPLIT_THRESHOLD`
+    casually — both change published addresses.
+  - Each upload pays the **cheaper** of wave-batch and Merkle, never
+    ant-core's `Auto` blindly.
+  - Not built yet — Phase 6 item 0b.
 - **Merkle cost is `median16(prices) × 2^depth` per batch** (upper median of
   the 16 candidates, max across pools), not the pool's sum. ant-ui's port
   approved the sum and every Merkle payment reverted; `merkleWorstCaseAtto` in
@@ -114,7 +122,7 @@ all** (§7.10), and the beacon may not share the content upload's payment batch
    `tauri-plugin-http`; every call still originates in the Vue service layer.
    Do not read this as licence to add torrent commands to Rust.
 2. **Tauri `invoke()` bridge** — ALL Autonomi operations: upload, nodes,
-   discovery, EBR, wallet. Never use it for torrent data.
+   discovery, pointers, wallet. Never use it for torrent data.
 3. **x0xd REST/SSE** at a dynamic port (read from its `api.port` file) — ALL
    gossip. Called only from `x0x_ops.rs` in Rust, never from Vue. Phase 9b.
 
@@ -270,12 +278,28 @@ is in `docs/PROGRESS.md`.
   It is wrong** — VueTorrent is Vite + Vue 3, settled in §5.0a. Ignore that line
   wherever it appears; do not act on it.
 
+## Discovery is per-publisher pointers — no EBR (owner decision, 2026-11-01)
+
+Spec §8.0 governs. Each publisher owns one Autonomi pointer heading their own
+certificate chain; there is no community chain, community tip, merge
+certificate or `ebr_ops.rs`. **Never create a pointer whose key is shared or
+derivable by others, and never call `pointer_transfer`** — anyone holding the
+key can finalise it at `u64::MAX`, a permanent hijack.
+
 ## Certificate handling — do not deviate
 
 The pin certificate is ALWAYS uploaded as a separate standalone chunk AFTER the
 main content upload completes, via `chunk_put`. Never bundled into the content
 directory. There is exactly one certificate per pin. Applies throughout
-Phases 4–9. Certificate construction and signing land in Phase 9b, not Phase 6.
+Phases 4–9. Certificate construction lands in Phase 9b, not Phase 6.
+
+**Certificates are NOT wallet-signed** (owner decision, 2026-11-01, overriding
+the earlier signing step). The publisher pointer authenticates the feed, so
+there is no per-pin `personal_sign`, and no `signer_address` or `signature`
+field. Do not reintroduce them. The only wallet signature AntTorrent asks for
+is the one-time publisher-key derivation in spec §8.0. That derivation must
+pass the double-sign and signer-address checks, or fall back to a random seed
+with a mandatory backup (owner decision, 2026-11-01).
 
 ## Documentation lookups
 

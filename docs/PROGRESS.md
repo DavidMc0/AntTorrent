@@ -3,9 +3,105 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-09-27 · branch `re-parent-vuetorrent` · Phase 5
-(`d2fc0c08`) pushed to `origin` (`DavidMc0/AntTorrent`, private) · Phase 6
-work in progress
+**Last updated:** 2026-11-01 · branch `re-parent-vuetorrent` · last commit
+`516857f6` (2026-09-27, Phase 6 devnet pass) · Phase 6 work in progress ·
+spec now **v1.2** (discovery re-based on pointers)
+
+## 2026-11-01 — Autonomi review and discovery decision (docs only)
+
+No code changed. Reviewed what Autonomi shipped since our 2026-09-27 pin.
+
+**We are four releases behind, and the protocol moved twice.** Current is
+**ant-core 0.14.0** (2026-10-22) with **ant-cli 0.3.12** (2026-10-23);
+ant-protocol went 3.x → **5.x** and the matching ant-node 0.20 → **0.23.1**.
+Mainnet nodes self-upgrade, so mainnet acceptance on 0.10 would test a stack
+nobody runs. **The bump is now step 1 of what's left in Phase 6** (below).
+Releases in between, from the ant-client CHANGELOG:
+- 0.3.9 / core 0.11 — **native pointers** (ADR-0016 in `ant-node`), with an
+  external-payer path (`pointer_sign_*`, `prepare_pointer_payment`,
+  `pointer_put_paid`). Browser WebRTC bootstrap list.
+- 0.3.10 / core 0.12 — pointer quorum fixes; licence texts and third-party
+  notices ship in the release archives (useful for §9.7).
+- 0.3.11 / core 0.13 — pointer transfer (ADR-0018); **file manifests and
+  `ant://` links** (ADR-0006); upload history.
+- 0.3.12 / core 0.14 — per-file SHA-256 on uploads and manifests;
+  reads spread across the close group; rustls security fix.
+
+**WebRTC changes nothing in our architecture.** It is the browser client (WASM
+over WebRTC Direct, `ant-browser-sdk`); our native client in Tauri is the
+better fit, and a WASM client in the webview would cross the Tauri-bridge
+boundary. Two optional ideas for later: a browser download page for shared
+`ant://` links, and a WebRTC port option for our nodes in Phase 7.
+
+### Decision 1 — per-publisher pointers replace EBR (owner, 2026-11-01): RECORDED
+
+Each publisher owns one pointer heading their own certificate chain; the EBR
+layer, community tip, community chain and merge certificates are gone. Spec
+**§8.0** holds the design and governs older §8 text; Phase 9a is superseded,
+Phase 9b's brief is amended. Downsides checked against ADR-0016/0018 and
+accepted, all recorded in §8.0: no permanent global entry point for a fresh
+install with no gossip peers (the POC was already in this position); no
+direct infohash → address lookup (an open-write pointer is hijackable, so
+the per-infohash register has no safe replacement); one paid pointer state
+per publish (vs 65 chunks per EBR write); key loss or compromise is
+permanent; the primitive is a month old.
+
+Two follow-on questions:
+1. ~~**Keep or drop the per-pin wallet `personal_sign`?**~~ **DROPPED
+   (owner, 2026-11-01)**, overriding the signing step of CLAUDE.md's
+   "do not deviate" certificate rule. Certificates lose `signer_address` /
+   `signature` and gain `publisher`. A publish now asks the wallet only to pay.
+   Recorded in spec §4.2 and CLAUDE.md.
+2. **Do target wallets sign deterministically?** Investigated 2026-11-01,
+   findings in spec §8.0:
+   - Confirmed deterministic from source: Ledger, Trezor and Trust Wallet,
+     plus everything built on viem / ethers v6 (`noble-curves` defaults).
+   - Confirmed deterministic by test (snaha/swarm-id): MetaMask and Coinbase
+     Wallet in EOA mode.
+   - Not deterministic, and caught by the signer-address check:
+     smart-contract and passkey wallets.
+   - Probably not deterministic: MPC wallets.
+
+   Nothing guarantees determinism stays true across wallet updates.
+   Mitigation **adopted 2026-11-01** — see Decision 3 below.
+
+This also closes W@tch item 1 below (adopt the signed-head shape, but with the
+head on Autonomi, which fixes x0x's no-store-and-forward gap), and reshapes
+item 2 into open question 1 above.
+
+### Decision 2 — hybrid manifest instead of tar-only (owner, 2026-11-01): RECORDED
+
+Spec §4.1 holds the design.
+- **The format.** Each publish is an ADR-0006 `.ant` manifest stored as one
+  raw chunk; that chunk's address is the torrent's address. Files ≥ 128 MiB
+  are published individually; all smaller files go into one deterministic tar
+  bundle, using the existing packer.
+- **Why not pure per-file.** A pure per-file manifest was rejected on cost:
+  every file costs at least ~4 chunks, which multiplies the cost of
+  many-small-file torrents (e.g. ~1,400 ANT vs ~1 ANT for 5,000 tiny files).
+- **Hybrid cost against tar-only:** +1 chunk, plus ≤ 5 chunks per
+  stand-alone file. That is ≤ ~16% worst case on a file just over the
+  threshold, and ~1% on a typical season pack. The chunk model was checked
+  against the 2026-09-27 devnet counts (20 MiB → 10 chunks, 300 MiB → 80).
+- **The cost holds only if each upload pays the cheaper mode** (wave-batch
+  vs Merkle), because ant-core's `Auto` Merkle rounds up to a power of two.
+  That is now a rule, which also closes Phase 6 item 5.
+- **Bad filenames are not a showstopper.** A deterministic sanitiser
+  (`anttorrent-paths-v1`) renames entries to pass ADR-0006's portable path
+  rules. The retriever re-applies it to the torrent's file list, so no rename
+  table is stored.
+- **Accepted caveats:** ADR-0006 is still Proposed and upstream defers
+  on-network manifests (we store ours ourselves); selective downloads verify
+  only the v1 pieces wholly inside the chosen files.
+
+### Decision 3 — publisher-key safeguards (owner, 2026-11-01): RECORDED
+
+All five safeguards in spec §8.0 are adopted and mandatory in Phase 9b:
+- sign twice at enrolment and compare (normalising `v`);
+- require the signature to recover to the connected wallet's address;
+- otherwise use a random seed with a mandatory backup;
+- offer the backup to everyone;
+- record the pointer address.
 
 ## Where we are
 
@@ -381,6 +477,18 @@ folder held anything predating today's devnet runs is unknown.
 
 ### What is left in Phase 6
 
+0. **(Added 2026-11-01) Bump to ant-core 0.14.0 / ant-cli 0.3.12 / ant-node
+   0.23.1 (devnet) together**, re-check `evmlib` against what 0.14 resolves,
+   re-read the 0.11–0.14 API changes to `publish_ops.rs`' prepare/finalize
+   calls, and re-run the devnet suite. Do this before item 1.
+0b. **(Added 2026-11-01) Implement the hybrid manifest publish format and
+   the cheaper-payment-mode rule** (spec §4.1) in `publish_ops.rs` /
+   `payment.ts`, on devnet. Also before item 1: the format fixes published
+   addresses, so nothing should reach mainnet in the old tar-only form.
+   Test with: a single large file; a mixed torrent (≥ 1 file over 128 MiB +
+   small files); an all-small torrent; and names that need the sanitiser
+   (`:`, `?`, trailing dot, `CON.txt`, case-only collisions). Confirm
+   round-trip via both AntTorrent and `ant manifest download`.
 1. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
    phone and a small ANT balance: publish a small single-file and a small
    folder torrent through the actual Publish dialog, confirm the beacon exists
@@ -391,13 +499,16 @@ folder held anything predating today's devnet runs is unknown.
    ("your payment may have been taken"), which is honest but leaves the paid
    chunks unrecovered. ant-core 0.10 has `finalize_upload_resumable` /
    `finalize_resume` to store the remainder against the same payment — adopt
-   it before mainnet use by anyone but the owner.
+   it before mainnet use by anyone but the owner. (2026-11-01: ant-client
+   PR #186 shares native upload *payment recovery* with the browser client;
+   check what 0.14 offers before writing our own.)
 3. **Multi-batch Merkle (>256 chunks, ≳600 MB)** — the loop over batches is
    written but only single-batch has run.
 4. **Publish through the UI** with a real completed torrent in qBittorrent —
    the devnet tests called the same service the dialog uses, not the dialog.
-5. Owner question: override ant-core's payment-mode choice when wave-batch is
-   cheaper? (See findings above.)
+5. ~~Owner question: override ant-core's payment-mode choice when wave-batch is
+   cheaper?~~ **RESOLVED 2026-11-01 — yes, always pay the cheaper mode**
+   (spec §4.1 point 5); built as part of item 0b.
 
 **Assumption to confirm:** a hybrid (v1+v2) torrent's beacon uses the **v1**
 infohash, so v1-only clients can find it; pure-v2 torrents use v2. The spec
@@ -409,7 +520,9 @@ does not say which.
 facts are in CLAUDE.md. Three items touch decisions the spec marks **settled**,
 so they are raised here rather than changed unilaterally:
 
-1. **Channels vs our discovery stack (§8).** W@tch ships "signed head record on
+1. ~~**Channels vs our discovery stack (§8).**~~ **RESOLVED 2026-11-01** —
+   per-publisher pointers (spec §8.0): the signed-head shape, with the head
+   permanently on Autonomi rather than only in gossip. Original note: W@tch ships "signed head record on
    a replicated x0x topic" — `{seq, manifest_address, sig}` in a CRDT KV store
    on a topic derived from a public identity key, subscribers ignoring anything
    not signed by that key. Two of our assumptions weaken: gossip is **less
@@ -419,7 +532,10 @@ so they are raised here rather than changed unilaterally:
    store-and-forward** — if every peer is offline the pointer is unreachable,
    which is exactly what our append-chain covers. Decision: does Phase 9b adopt
    the Channels shape, or keep the chain as designed?
-2. **The pin certificate (CLAUDE.md, "do not deviate").** Our rule is one
+2. ~~**The pin certificate (CLAUDE.md, "do not deviate").**~~ **RESOLVED
+   2026-11-01** — the per-pin `personal_sign` is dropped (spec §4.2); the
+   certificate itself stays, one standalone chunk per pin, after the content.
+   Original note: Our rule is one
    standalone certificate chunk per pin, uploaded after the content. If a signed
    head covers content transitively, part of that machinery may be redundant.
    It is **not** a straight swap — our certificate is permanent and per-pin,
@@ -547,6 +663,7 @@ Note there is also a separately installed `antd.exe` under
 
 Four remain, none gating Phase 4. Most likely to bite: **the earnings data
 source** (§7.10, now narrowed to B vs C) and whether the beacon shares the
-content upload's payment batch (§4.4). Also unvalidated: the **payment path at
-ant-core 0.5.0** — quoting/Merkle/batching only get real coverage in Phase 6,
-on mainnet with real ANT.
+content upload's payment batch (§4.4 — since resolved 2026-09-27). The
+payment path has been exercised on devnet at ant-core 0.10; it is
+unvalidated on mainnet and on 0.14. Two pointer-era questions were added
+2026-11-01 (personal_sign, wallet determinism), both before Phase 9b.
