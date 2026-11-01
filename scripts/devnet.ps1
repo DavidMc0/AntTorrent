@@ -13,8 +13,8 @@
 #
 # Requirements (installed 2026-09-27, see docs/PROGRESS.md):
 #   - anvil (Foundry) in %USERPROFILE%\.foundry\bin
-#   - ant-devnet from `cargo install ant-node --version =0.20.0 --bin ant-devnet --locked`
-#     (ant-node 0.20.0 is the version ant-core 0.10.0 depends on; bump together)
+#   - ant-devnet from `cargo install ant-node --version =0.23.1 --bin ant-devnet --locked`
+#     (ant-node 0.23.1 is the version ant-core 0.14.0 depends on; bump together)
 #
 # This replaces `ant dev start` from ant-sdk's `ant-dev`, which is a Python
 # wrapper around the same ant-devnet binary plus an SDK gateway we do not use.

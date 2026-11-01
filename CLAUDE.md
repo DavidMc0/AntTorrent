@@ -133,7 +133,7 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 | Bundled name | Binary | Required? | Wired? |
 |---|---|---|---|
 | `qbittorrent` | qBittorrent 5.2.2 | Core | Yes (Phase 2b) |
-| `ant` | ant daemon 0.3.8 | Core | Yes (pre-existing) |
+| `ant` | ant daemon 0.3.12 | Core | Yes (pre-existing) |
 | `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
 | — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
 
@@ -148,8 +148,8 @@ earning). Do not "fix" that asymmetry.
 **Sidecar versions are pinned, and the daemon and crate are numbered
 independently.** The daemon binary comes from `ant-cli-vX.Y.Z` releases; the
 `ant-core` crate is numbered separately (they diverged after 0.2.9). The current
-pair is **`ant-cli-v0.3.8` (binary) with `ant-core` 0.10.0 (crate)**, both
-2026-09-24. Pair them by release date, never by assuming the numbers match.
+pair is **`ant-cli-v0.3.12` (binary) with `ant-core` 0.14.0 (crate)**,
+2026-10-22/23 (bumped 2026-11-01 from 0.3.8 / 0.10.0). Pair them by release date, never by assuming the numbers match.
 Bump the script pin and the `Cargo.toml` version together, or neither.
 
 **ant-core is on crates.io, not git tags, since 0.6.** The last `ant-core-v*`
@@ -193,7 +193,7 @@ signal looked correct. All three download scripts now stamp install time onto
 the binary after copying — do not remove that.
 
 **`evmlib` must track whatever `ant-core` resolves transitively** (0.10.x for
-ant-core 0.10.0, via ant-protocol 3.0). A skew does not fail to resolve — cargo builds both copies and
+ant-core 0.14.0, via ant-protocol 5.0.1 — unchanged since ant-core 0.10). A skew does not fail to resolve — cargo builds both copies and
 the types stop unifying, giving `expected Wallet, found Wallet`. Re-check on
 every ant-core bump.
 
@@ -343,8 +343,8 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   `autonomi_ops.rs`, devnet overrides in `src/stores/autonomiSettings.ts` and
   `src/autonomi/wallet-config.ts`.
   **Run it with `.\scripts\devnet.ps1 start|status|stop`.** It launches
-  `ant-devnet` (installed with `cargo install ant-node --version =0.20.0 --bin
-  ant-devnet --locked`; ant-node 0.20 is what ant-core 0.10 depends on — bump
+  `ant-devnet` (installed with `cargo install ant-node --version =0.23.1 --bin
+  ant-devnet --locked`; ant-node 0.23.1 is what ant-core 0.14 depends on — bump
   them together) with Anvil from `%USERPROFILE%\.foundry\bin` (Foundry
   v1.8.3). ant-sdk's `ant dev start` is only a Python wrapper around the same
   binary plus an SDK gateway we do not need.

@@ -12,8 +12,8 @@
 # IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
 # binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
 # They are cut on the same dates but numbered independently, and they diverged
-# after 0.2.9 — `ant-cli-v0.3.8` and ant-core 0.10.0 (crates.io; no longer git-tagged) are the same release
-# day (2026-09-24). Pair them by DATE, never by assuming the numbers match.
+# after 0.2.9 — `ant-cli-v0.3.12` and ant-core 0.14.0 (crates.io; no longer git-tagged) are the same release
+# window (2026-10-22/23). Pair them by DATE, never by assuming the numbers match.
 #
 # Usage:
 #   scripts/download-sidecar.sh                  # pinned release
@@ -47,7 +47,7 @@ ANT_TARGET="${CROSS_TARGET/unknown-linux-gnu/unknown-linux-musl}"
 # the pin here is the supported way to move, so the bundled binary's version is
 # recorded in git rather than being whatever GitHub served that day. Resolving
 # `latest` is what let the binary drift away from the `ant-core` crate.
-ANT_PINNED_TAG="ant-cli-v0.3.8"
+ANT_PINNED_TAG="ant-cli-v0.3.12"
 ANT_TAG="${ANT_TAG:-$ANT_PINNED_TAG}"
 echo "Using ant-client $ANT_TAG"
 ANT_VERSION="${ANT_TAG#ant-cli-v}"

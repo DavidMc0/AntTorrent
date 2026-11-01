@@ -477,10 +477,33 @@ folder held anything predating today's devnet runs is unknown.
 
 ### What is left in Phase 6
 
-0. **(Added 2026-11-01) Bump to ant-core 0.14.0 / ant-cli 0.3.12 / ant-node
-   0.23.1 (devnet) together**, re-check `evmlib` against what 0.14 resolves,
-   re-read the 0.11–0.14 API changes to `publish_ops.rs`' prepare/finalize
-   calls, and re-run the devnet suite. Do this before item 1.
+0. ~~**Bump to ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1.**~~
+   **DONE 2026-11-01.**
+   - **Builds:** compiled with no code changes; one evmlib (0.10.0,
+     unchanged); `cargo check` gives zero warnings; `cargo test --lib`
+     10/10; `vue-tsc` clean; `npm test` 13 files / 65 tests.
+   - **Runtime:** the running daemon reports `ant 0.3.12`.
+   - **Changelog:** 0.3.9–0.3.12 has no changes to the native prepare,
+     finalize, Merkle or quoting calls we use. `bootstrap_peers.toml` gained
+     the browser's `webrtc` list; we read `quic`, which is unchanged.
+   - **Devnet suite re-run green.** It ran through the running app's own
+     `autonomiService` (so `payment.ts` pays with the devnet key, the same
+     external-signer path as mainnet), driven over WebView2 DevTools. Each
+     case downloads by address and compares bytes, then re-prepares to prove
+     content and beacon are stored:
+
+     | Case | Devnet | Mode | Chunks | Paid (test ANT) | Round trip | Nothing due |
+     |---|---|---|---|---|---|---|
+     | 100 KB file | 10 nodes | wave-batch | 4 | 0.0586 | identical | yes |
+     | Folder (2 files, nested) | 10 nodes | wave-batch | 4 | 0.0586 (+0.0117 beacon re-run) | tar extracts identical | yes |
+     | 20 MiB file | 10 nodes | wave-batch | 10 | 0.1289 | identical | yes |
+     | 300 MiB file | 10 nodes | wave-batch | 80 | 0.9492 | identical | yes |
+     | 300 MiB file | 25 nodes | Merkle, 2 tx | 80 | 1.5117 (quoted "up to 1.51") | identical | yes |
+
+     Every figure matches the 0.10 run of 2026-09-27 exactly. Timings:
+     300 MiB ≈ 11–12 min end to end.
+   - **Re-publishing already-stored content under a new infohash** paid only
+     for the new beacon (0.0117), confirming content deduplication.
 0b. **(Added 2026-11-01) Implement the hybrid manifest publish format and
    the cheaper-payment-mode rule** (spec §4.1) in `publish_ops.rs` /
    `payment.ts`, on devnet. Also before item 1: the format fixes published

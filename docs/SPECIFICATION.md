@@ -23,7 +23,7 @@
 > **Phase 6 devnet publish test** — PASSED 2026-09-27 (100 KB to 300 MB, wave-batch and Merkle, all byte-identical). See `docs/PROGRESS.md`.
 > **Discovery decision (2026-11-01)** — per-publisher Autonomi pointers replace EBR. See **§8.0**.
 > **NEXT ACTION:** finish **Phase 6**.
-> 1. Bump to the current Autonomi stack (**ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1**, 2026-10-22/23). ant-protocol moved 3 → 5 since our 0.10 pin, so mainnet acceptance on 0.10 would test a stack the network no longer runs. Re-run the devnet suite.
+> 1. ~~Bump to the current Autonomi stack (**ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1**).~~ **DONE 2026-11-01** — devnet suite re-run green on 0.14, every figure identical to 0.10 (see `docs/PROGRESS.md`).
 > 2. Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.
 > 3. Mainnet acceptance through the real Publish dialog. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
 >
