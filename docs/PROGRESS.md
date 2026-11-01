@@ -660,6 +660,16 @@ Note there is also a separately installed `antd.exe` under
 
 ## Loose ends, none blocking
 
+- ~~**qBittorrent showed "Do you want to download 5.3.0?"**~~ **FIXED
+  2026-11-01.** `POLICY_KEYS` had been writing `General\CheckForUpdates`,
+  which qBittorrent never reads; the real key, from qBittorrent 5.2.2's own
+  source, is `[Preferences] Advanced\updateCheck`. The bug went unnoticed
+  because nothing newer than 5.2.2 existed until 5.3.0 shipped. Verified
+  live: the key is written on launch, and qBittorrent's `MainWindowTitle`
+  stays empty with 5.3.0 available. Spec §6's resolved block is corrected.
+  (5.3.0 itself is a minor bump with Web API risk — not adopted; see the
+  qBittorrent pin note below.)
+
 - **WalletConnect project ID is ant-ui's** (`wallet-config.ts`, "shared with
   project-dave"). Register AntTorrent's own at cloud.reown.com before any
   distributed build.

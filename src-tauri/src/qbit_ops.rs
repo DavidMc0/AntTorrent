@@ -110,10 +110,15 @@ fn generate_webui_credentials() -> (String, String) {
 /// every launch, including to profiles that already exist. Everything else in
 /// the ini is left exactly as the user (or qBittorrent itself) left it.
 ///
-/// - `CheckForUpdates` — qBittorrent defaults this **on**, and the resulting
-///   modal both raises the main window (defeating the hidden-window settings
-///   below) and invites the user to upgrade a binary whose version we pin
-///   deliberately, because the Web API has breaking changes between releases.
+/// - `Advanced\updateCheck` — qBittorrent defaults this **on** (Windows and
+///   macOS builds), and the resulting modal both raises the main window
+///   (defeating the hidden-window settings below) and invites the user to
+///   upgrade a binary whose version we pin deliberately, because the Web API
+///   has breaking changes between releases. The key is
+///   `Preferences/Advanced/updateCheck` in qBittorrent's own source
+///   (`src/base/preferences.cpp`). An earlier `General\CheckForUpdates` here
+///   was never read by qBittorrent; the popup reappeared on 2026-11-01 when
+///   5.3.0 shipped.
 /// - `StartUpWindowState` — the qBittorrent 5.x key that actually governs the
 ///   window. Our `General\StartMinimized` is migrated into it (see
 ///   `[Meta] MigrationVersion`), but only ever to `Minimized`, which still
@@ -142,7 +147,7 @@ fn generate_webui_credentials() -> (String, String) {
 /// `authenticate_as_ours` rather than silently binding no port. Adding them
 /// is a decision, not a routine change — as is anything else in this list.
 const POLICY_KEYS: &[(&str, &str, &str)] = &[
-    ("Preferences", "General\\CheckForUpdates", "false"),
+    ("Preferences", "Advanced\\updateCheck", "false"),
     ("Preferences", "General\\SystemTrayEnabled", "true"),
     ("GUI", "StartUpWindowState", "Hidden"),
     ("Preferences", "WebUI\\Enabled", "true"),
