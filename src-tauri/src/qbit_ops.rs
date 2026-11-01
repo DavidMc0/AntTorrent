@@ -9,10 +9,35 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-#[derive(Default)]
 pub struct QbitState {
     pid: Mutex<Option<u32>>,
+    /// Outcome of the startup `setup()` spawns: `None` while it runs, then the
+    /// WebUI URL or the reason it failed. `wait_for_qbittorrent` reads it, so
+    /// the frontend never talks to qBittorrent before it is listening — or
+    /// before the port it may have moved to is known.
+    startup: tokio::sync::watch::Sender<Option<Result<String, String>>>,
 }
+
+impl Default for QbitState {
+    fn default() -> Self {
+        Self {
+            pid: Mutex::new(None),
+            startup: tokio::sync::watch::channel(None).0,
+        }
+    }
+}
+
+impl QbitState {
+    /// Publish the startup outcome to everyone waiting in `wait_for_qbittorrent`.
+    pub fn record_startup(&self, outcome: &Result<String, String>) {
+        self.startup.send_replace(Some(outcome.clone()));
+    }
+}
+
+/// Longest the frontend waits for startup. A normal start takes a few
+/// seconds; the worst case (every candidate port probed, then the readiness
+/// poll) is about 20 s.
+const STARTUP_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// qBittorrent's WebUI has no guarantee its first candidate is free — try a
 /// small bounded range before giving up. Widening this range is a follow-up
@@ -391,6 +416,27 @@ pub async fn ensure_qbittorrent_running(
         }
     }
     Err("qbittorrent started but its WebUI did not become responsive".into())
+}
+
+/// Wait for the qBittorrent startup that `setup()` began, and return its
+/// outcome: the WebUI URL, or why it failed. Returns at once if startup has
+/// already finished (a later page mount), so it is safe to call every time.
+///
+/// The frontend must call this before `get_qbit_port` and logging in. The
+/// webview usually loads before qBittorrent listens, and logging in then
+/// fails with a connection error the auth store cannot tell from a rejected
+/// password — the app reported "rejected the stored credentials" and stayed
+/// disconnected for the session (seen 2026-11-01). Waiting also means the
+/// port read afterwards is the one startup settled on, not a stale one.
+#[tauri::command]
+pub async fn wait_for_qbittorrent(state: tauri::State<'_, QbitState>) -> Result<String, String> {
+    let mut rx = state.startup.subscribe();
+    let outcome = tokio::time::timeout(STARTUP_WAIT, rx.wait_for(Option::is_some))
+        .await
+        .map_err(|_| format!("qBittorrent did not finish starting within {} s", STARTUP_WAIT.as_secs()))?
+        .map_err(|_| "qBittorrent startup was abandoned".to_string())?
+        .clone();
+    outcome.expect("wait_for guarantees Some")
 }
 
 /// Read the resolved WebUI port independently of `ensure_qbittorrent_running`

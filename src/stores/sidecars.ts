@@ -45,6 +45,13 @@ export const useSidecarsStore = defineStore('sidecars', () => {
     error.value = null
 
     try {
+      // Rust starts qBittorrent in `setup()`, in parallel with the webview
+      // loading. Wait for that to finish first: logging in to a port nobody
+      // is listening on yet fails like a rejected password, and the port may
+      // have moved to a fallback while it started. Rejects with the reason if
+      // startup failed.
+      await invoke<string>('wait_for_qbittorrent')
+
       const resolvedPort = await invoke<number>('get_qbit_port')
       port.value = resolvedPort
       QBitProvider.getInstance().setBaseUrl(`http://127.0.0.1:${resolvedPort}`)

@@ -699,6 +699,22 @@ Note there is also a separately installed `antd.exe` under
 
 ## Loose ends, none blocking
 
+- ~~**The app could start disconnected from qBittorrent, reporting "rejected
+  the stored credentials".**~~ **FIXED 2026-11-01.**
+  - **Cause:** a startup race. Rust starts qBittorrent in `setup()`, in
+    parallel with the webview loading. `sidecars.ts` logged in as soon as
+    the page loaded, often before qBittorrent listened. The auth store
+    swallowed the connection error, the store blamed the credentials, and
+    nothing retried, so the app stayed disconnected for the session.
+  - **Second race, same cause:** the port read could be stale if startup
+    moved to a fallback port.
+  - **Fix:** `QbitState` now records the startup outcome in a watch
+    channel, and a new `wait_for_qbittorrent` command waits for it (at
+    most 90 s, worst case about 20 s). `connect()` calls it before reading
+    the port or logging in.
+  - **Verified live:** cold start reaches `ready` on 18080 with no console
+    errors, and a page reload reconnects in under 1 s.
+
 - ~~**qBittorrent showed "Do you want to download 5.3.0?"**~~ **FIXED
   2026-11-01.** `POLICY_KEYS` had been writing `General\CheckForUpdates`,
   which qBittorrent never reads; the real key, from qBittorrent 5.2.2's own

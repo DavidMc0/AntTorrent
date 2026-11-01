@@ -912,13 +912,17 @@ pub fn run() {
             // up to four ports with a 3s timeout each, and blocking `setup`
             // would stall window creation for that long on a bad day.
             let sidecar_handle = app.handle().clone();
+            //
+            // The frontend waits on the outcome (`wait_for_qbittorrent`)
+            // before logging in, so it is recorded whichever way it goes.
             tauri::async_runtime::spawn(async move {
-                match qbit_ops::ensure_qbittorrent_running(sidecar_handle.state::<QbitState>())
-                    .await
-                {
+                let state = sidecar_handle.state::<QbitState>();
+                let outcome = qbit_ops::ensure_qbittorrent_running(state.clone()).await;
+                match &outcome {
                     Ok(url) => eprintln!("[sidecar] qBittorrent ready at {url}"),
                     Err(e) => eprintln!("[sidecar] qBittorrent failed to start: {e}"),
                 }
+                state.record_startup(&outcome);
             });
 
             // `ant` is deliberately left running on quit (nodes keep earning),
@@ -978,6 +982,7 @@ pub fn run() {
             updater_channel::install_pending_update,
             updater_channel::cancel_pending_install,
             qbit_ops::ensure_qbittorrent_running,
+            qbit_ops::wait_for_qbittorrent,
             qbit_ops::get_qbit_port,
             qbit_ops::get_qbit_credentials,
             qbit_ops::stop_qbittorrent,
