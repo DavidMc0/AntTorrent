@@ -3,6 +3,7 @@ import qbit from '@/services/qbit'
 import { useAutonomiNetworkStore } from '@/stores/autonomiNetwork'
 import { useTorrentStore } from '@/stores/torrents'
 import { useWalletStore } from '@/stores/wallet'
+import type { TorrentFile } from '@/types/qbit/models'
 import { computed, ref, shallowRef, watch } from 'vue'
 
 /**
@@ -34,15 +35,20 @@ export function usePinDetails(hash: string) {
 
   const insufficientBalance = computed(() => quote.value !== null && walletStore.antBalance !== null && quote.value.costAnt > walletStore.antBalance)
 
+  /** The torrent's file list, fetched once; the publish is laid out from it. */
+  let files: Promise<TorrentFile[]> | null = null
+
   async function fetchFiles() {
+    files = qbit.getTorrentFiles(hash)
     try {
-      const files = await qbit.getTorrentFiles(hash)
-      fileCount.value = files.length
+      const list = await files
+      fileCount.value = list.length
       // A single-file torrent's content_path is the file itself; anything
       // else is a directory, even if it holds only one file.
-      isFolder.value = files.length > 1 || files.some(f => f.name.includes('/'))
+      isFolder.value = list.length > 1 || list.some(f => f.name.includes('/'))
     } catch {
       fileCount.value = null
+      files = null
     }
   }
 
@@ -52,7 +58,8 @@ export function usePinDetails(hash: string) {
     isQuoting.value = true
     quoteError.value = null
     try {
-      quote.value = await preparePublish(torrent.value)
+      if (!files) fetchFiles()
+      quote.value = await preparePublish(torrent.value, await files!)
     } catch (error) {
       quoteError.value = error instanceof Error ? error.message : String(error)
     } finally {

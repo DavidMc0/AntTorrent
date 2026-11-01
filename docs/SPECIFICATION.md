@@ -24,7 +24,7 @@
 > **Discovery decision (2026-11-01)** — per-publisher Autonomi pointers replace EBR. See **§8.0**.
 > **NEXT ACTION:** finish **Phase 6**.
 > 1. ~~Bump to the current Autonomi stack (**ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1**).~~ **DONE 2026-11-01** — devnet suite re-run green on 0.14, every figure identical to 0.10 (see `docs/PROGRESS.md`).
-> 2. Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.
+> 2. ~~Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.~~ **DONE 2026-11-01** — devnet suite green on 10 and 25 nodes (see `docs/PROGRESS.md`).
 > 3. Mainnet acceptance through the real Publish dialog. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
 >
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
@@ -292,7 +292,21 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 > 2. **Large files stand alone.** Every file of at least `SPLIT_THRESHOLD` = **128 MiB** is published as its own public file, with a `Public { address }` entry plus `path`, `size` and `sha256`.
 > 3. **Small files are bundled.** Every smaller file goes into **one** deterministic tar (the existing packer in `publish_ops.rs`), published as one public file under the reserved entry path `.anttorrent-bundle.tar`. A torrent with no small files has no bundle; one with no large files has a single-entry manifest.
 > 4. **Paths are derived, not stored.** Entry paths (and the paths inside the bundle) come from the torrent's own file list, passed through a deterministic sanitiser, `anttorrent-paths-v1`, that always satisfies ADR-0006's portable path rules — which otherwise reject the whole manifest. The sanitiser replaces forbidden characters with `_`, strips trailing spaces and dots, prefixes Windows reserved names with `_`, shortens over-long components (keeping the extension plus a short hash), and resolves case-fold collisions with `~<n>` in torrent file order. A retriever applies the same function to the same torrent file list to map entries back to torrent files, so no rename table is stored. Bytes are read from wherever qBittorrent reports each file index on disk. Changing the sanitiser is a new version.
-> 5. **Pay the cheaper mode.** For each upload, estimate both wave-batch and Merkle (`PaymentMode::Single` / `Merkle`) and take the cheaper. ant-core's `Auto` can pick a Merkle tree that rounds up to the next power of two (80 chunks: 1.51 vs 0.95 test ANT), and splitting files multiplies that rounding — so this rule is required for the cost claim below. It also settles Phase 6's open payment-mode question. All wave-batch quotes in one publish (files + bundle + beacon) go into a single `payForQuotes`; each Merkle upload needs its own transaction(s).
+>    > ℹ **As built (2026-11-01, `src-tauri/src/publish_layout.rs`).**
+>    > - **The file list** is qBittorrent's `/api/v2/torrents/files` `name`. qBittorrent's 5.2.2 source shows that is the torrent's metadata path, unless the user renamed the file in qBittorrent; it is not rewritten per OS.
+>    > - **The torrent's root folder is stripped** when every path shares a first component equal to the torrent name (or the name minus its extension). So qBittorrent's "Original", "Create subfolder" and "Don't create subfolder" layouts give the same entry paths. The manifest's `name` is the sanitised torrent name for a multi-file torrent, none for a single file.
+>    > - **Directories and files share one namespace**, so a file never collides with a directory of the same folded name.
+>    > - **Paths over 1024 bytes** go under `_long-paths/<hash>.<ext>`.
+>    > - **The sanitiser is our own code**, not ant-core's `portable_component` or `fold`, so an upstream change cannot move published addresses. ant-core's `validate_path` / `check_collisions` are a hard check on its output.
+>    > - **Residual:** a publisher who renamed files in qBittorrent, or a torrent whose name was changed, produces a different manifest (and bundle) address for the same content. Stand-alone files still deduplicate, since their addresses depend only on their bytes.
+> 5. **Pay the cheaper mode, within a memory budget.** ant-core's `Auto` can pick a Merkle tree that rounds up to the next power of two (80 chunks: 1.51 vs 0.95 test ANT), and splitting files multiplies that rounding, so this rule is required for the cost claim below. It also settles Phase 6's open payment-mode question. All wave-batch quotes in one publish (files + bundle + manifest chunk + beacon) go into a single `payForQuotes`; each Merkle upload needs its own transaction(s).
+>    > ℹ **Refined while building (2026-11-01, owner-approved).** Forcing wave-batch makes ant-core hold every chunk of that upload **in memory** from prepare until it is stored, including while the dialog waits for the wallet; Merkle spills to disk. So "cheaper" is decided within a budget:
+>    > - **The budget is per publish, not per file**, sized once at prepare: 25% of the machine's available memory, clamped to **64–512 chunks** (256 MiB–2 GiB). Constants `WAVE_BUDGET_*` in `publish_layout.rs`; adjust if they cause trouble.
+>    > - **Parts take budget in manifest order.** One that does not fit pays Merkle, even below ant-core's 64-chunk threshold.
+>    > - **One that fits** pays wave-batch whenever Merkle would bill more than 10% extra, otherwise Merkle.
+>    > - **No second prepare.** Costs are compared from the chunk count with ant-core's own `merkle_billable_leaves` (a Merkle leaf and a wave chunk are priced alike), so nothing is encrypted twice.
+>    > - **Addresses never depend on it.** The mode changes only cost, never what is stored, so a machine-dependent choice is safe.
+>    > - **One escape.** On a network with fewer than 16 peers ant-core silently pays Merkle uploads as wave-batch — only on tiny devnets.
 > 6. **Store order extends the beacon rule:** every entry stores first, then the manifest chunk, then the beacon (then, from Phase 9b, the certificate and the pointer). A publish that fails part-way leaves its paid entries stored; a retry re-prepares and pays only for what is missing (re-preparing stored content quotes zero, as observed for the beacon on 2026-09-27).
 >
 > **Cost against tar-only.** The chunk model was checked against the 2026-09-27 devnet runs: a file is `max(3, ⌈size / 4,190,208⌉)` data chunks + 1 DataMap chunk + 3 wrapper chunks once it has more than 3 data chunks. On that model the hybrid costs **+1 chunk** for the manifest, plus **≤ 5 chunks per stand-alone file**.
@@ -306,6 +320,13 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 > - ADR-0006 is *Proposed*, and upstream explicitly defers storing manifests on the network. We store ours ourselves; their concern (that an address does not say whether it is a manifest) does not bite us, because our store and certificate say so. Track upstream if it defines a published form.
 > - A selective download can verify only the v1 pieces that lie wholly inside the chosen files; v2 per-file roots verify exactly (§4.3).
 > - `SPLIT_THRESHOLD` is a tunable constant, but it changes the addresses of new publishes. Settle it before the first mainnet publish.
+> - **The bundle holds what cannot stand alone:** files under 3 bytes (self-encryption's minimum) and empty files are only publishable inside it.
+>
+> **Implemented 2026-11-01:**
+> - **`publish_layout.rs`** (new) and **`publish_ops.rs`** (rewritten); the frontend passes qBittorrent's file list from `PinDetails.ts`.
+> - **Publish refuses** files deselected in qBittorrent (a torrent can read 100% without them), symlinks, files whose size on disk differs from the torrent, and paths resolving outside the save folder.
+> - **`retrieve_publish`** fetches a publish by its manifest address and lays out the files (ant-core's `extract_manifest`, SHA-256 checked, then the bundle unpacked). It is the start of §3.6's retrieval; not yet in the UI, and not yet verified against piece hashes (§4.3).
+> - **`wallet_publish` is removed:** unused, and it published the old tar-only format.
 
 In both cases, exactly one Autonomi address is stored per torrent. The user always sees one address, regardless of whether it represents a file or a thousand files. (v1.2: that address is the manifest chunk's.)
 

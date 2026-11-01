@@ -7,9 +7,10 @@ import { decodeEventLog, formatEther } from 'viem'
 /**
  * Optional direct-key signer for devnet runs. ant-ui supplied this through a
  * Nuxt auto-import that never came across in the port, which left every call
- * site below throwing `ReferenceError` at runtime. AntTorrent's devnet path
- * publishes from Rust (`wallet_publish`), so nothing sets it today; it stays
- * as an explicit hook rather than a silent global.
+ * site below throwing `ReferenceError` at runtime. `wallet.ts` sets it from
+ * the devnet manifest, so devnet publishes pay through this same code as a
+ * phone wallet does on mainnet; it is an explicit hook rather than a silent
+ * global.
  */
 let devnetAccount: { address: `0x${string}` } | null = null
 
@@ -21,7 +22,8 @@ function getDevnetAccount() {
   return devnetAccount
 }
 
-const MAX_PAYMENTS_PER_BATCH = 256
+/** Payments per `payForQuotes` transaction: each batch is one wallet confirmation. */
+export const MAX_PAYMENTS_PER_BATCH = 256
 
 // Arbitrum produces blocks every ~250ms; viem's default 4s polling is tuned
 // for L1. Dropping to 2s reduces the window where we might miss a newly-mined

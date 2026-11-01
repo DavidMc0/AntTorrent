@@ -508,14 +508,53 @@ folder held anything predating today's devnet runs is unknown.
      (`playwright-core` 1.56.1 added as an exact dev dependency; it attaches
      to the app's WebView2 and downloads no browsers). Run steps are in its
      header.
-0b. **(Added 2026-11-01) Implement the hybrid manifest publish format and
-   the cheaper-payment-mode rule** (spec §4.1) in `publish_ops.rs` /
-   `payment.ts`, on devnet. Also before item 1: the format fixes published
-   addresses, so nothing should reach mainnet in the old tar-only form.
-   Test with: a single large file; a mixed torrent (≥ 1 file over 128 MiB +
-   small files); an all-small torrent; and names that need the sanitiser
-   (`:`, `?`, trailing dot, `CON.txt`, case-only collisions). Confirm
-   round-trip via both AntTorrent and `ant manifest download`.
+0b. ~~**Implement the hybrid manifest publish format and the
+   cheaper-payment-mode rule.**~~ **DONE 2026-11-01** (spec §4.1, "As
+   built" and "Implemented" notes).
+   - **What was built.** New `publish_layout.rs` (sanitiser, layout, chunk
+     model, mode rule, memory budget, bundle; 13 unit tests). Rewritten
+     `publish_ops.rs` (multi-part prepare/confirm, manifest chunk with
+     public-file fallback, new `retrieve_publish`; `wallet_publish`
+     removed). Frontend: `autonomiService.ts` takes qBittorrent's file list
+     from `PinDetails.ts`, pays every Merkle batch then one combined
+     wave-batch call, and counts wallet confirmations per 256 payments.
+   - **Checks:** `cargo test --lib` 24/24, `cargo check` with zero warnings,
+     `vue-tsc` clean, `npm test` 65/65.
+   - **Change made while building, owner-approved.** "Pay the cheaper
+     mode" runs inside a per-publish memory budget, because forced
+     wave-batch holds every chunk in RAM until stored. The budget is 25% of
+     available memory, clamped to 64–512 chunks.
+   - **Devnet suite, all byte-identical through `retrieve_publish`, all
+     nothing-due on re-prepare:**
+
+     | Case | Devnet | Parts | Mode | Chunks | Paid (test ANT) |
+     |---|---|---|---|---|---|
+     | small (100 KiB) | 10 | bundle | wave-batch | 5 | 0.0703 |
+     | folder (2 files) | 10 | bundle | wave-batch | 5 | 0.0703 |
+     | medium (20 MiB) | 10 | bundle | wave-batch | 11 | 0.1406 |
+     | mixed (130 MiB + 3 small incl. 2 bytes) | 10 and 25 | standalone + bundle | wave-batch | 42 | 0.5039 |
+     | large (300 MiB) | 10 and 25 | standalone | wave-batch (rule) | 81 | 0.9609 |
+     | merkle (490 MB) | 25 | standalone | Merkle, 2 tx | 122 | 1.5234 |
+
+     - **The manifest's measured cost is exactly the +1 chunk the spec
+       predicted** (5 vs 4, 11 vs 10, 81 vs 80).
+     - **On 25 nodes the rule cut the 300 MiB publish from 1.512 to 0.961
+       test ANT (−36%).** ant-core's `Auto` would have paid Merkle, rounded
+       up to 128 leaves.
+     - **The 490 MB case shows the other side of the rule:** 121 chunks
+       bill 128 leaves (+6%), within tolerance, so Merkle is kept and no
+       memory budget is used.
+     - **Temp files:** no bundle or manifest files were left in the app
+       cache.
+   - **Not yet done:**
+     - **Sanitiser names on real disk:** names that need sanitising (`:`,
+       `?`, `CON.txt`) are covered by unit tests only, because Windows
+       cannot hold those names on disk. They should also be exercised from
+       a Linux-made torrent.
+     - **`ant manifest download` interop:** we store the manifest as a raw
+       chunk; the CLI needs `ant chunk get` first. Not yet checked.
+     - **The UI path:** a publish clicked through the dialog with a real
+       qBittorrent torrent (item 4) is still outstanding.
 1. **Mainnet acceptance** with a real WalletConnect wallet on the owner's
    phone and a small ANT balance: publish a small single-file and a small
    folder torrent through the actual Publish dialog, confirm the beacon exists

@@ -80,8 +80,13 @@ identity-asserting criteria. **Next: Phase 6 (live Autonomi backend).**
     a rename table, and never change the sanitiser or `SPLIT_THRESHOLD`
     casually — both change published addresses.
   - Each upload pays the **cheaper** of wave-batch and Merkle, never
-    ant-core's `Auto` blindly.
-  - Not built yet — Phase 6 item 0b.
+    ant-core's `Auto` blindly — **within a per-publish memory budget**
+    (25% of available memory, 64–512 chunks), because wave-batch holds every
+    chunk in RAM until stored. The mode changes cost only, never addresses.
+  - Built 2026-11-01 in `publish_layout.rs` (pure, unit-tested: sanitiser,
+    layout, chunk model, mode rule, bundle) and `publish_ops.rs` (commands,
+    including `retrieve_publish`). The sanitiser deliberately does not call
+    ant-core's `portable_component` / `fold`.
 - **Merkle cost is `median16(prices) × 2^depth` per batch** (upper median of
   the 16 candidates, max across pools), not the pool's sum. ant-ui's port
   approved the sum and every Merkle payment reverted; `merkleWorstCaseAtto` in

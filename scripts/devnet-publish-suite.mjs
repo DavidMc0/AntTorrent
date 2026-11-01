@@ -3,25 +3,35 @@
 // It drives the RUNNING app through its own `autonomiService`, so
 // `payment.ts` pays with the devnet manifest's key through the same
 // external-signer code a phone wallet uses on mainnet. For each case it:
-//   1. prepares and quotes the publish,
-//   2. pays and stores (content, then beacon),
-//   3. downloads by the public address and compares bytes with the original,
-//   4. re-prepares the same content and requires nothing to be due
-//      (every chunk and the beacon already stored).
+//   1. prepares and quotes the publish (the hybrid manifest of spec §4.1),
+//   2. pays and stores (entries, then manifest, then beacon),
+//   3. retrieves it by the manifest's address (`retrieve_publish`) and
+//      compares every file, byte for byte, with the original,
+//   4. re-prepares the same torrent and requires nothing to be due
+//      (every chunk, the manifest and the beacon already stored).
 //
 // Run (Windows, from the repo root):
 //   .\scripts\devnet.ps1 start                     # 10 nodes: wave-batch only
 //   .\scripts\devnet.ps1 start -Preset default     # 25 nodes: needed for Merkle
 //   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
 //   npx tauri dev                                  # wait for the window
-//   node scripts/devnet-publish-suite.mjs small,folder,medium,large
+//   node scripts/devnet-publish-suite.mjs small,folder,medium,mixed,large
+//   node scripts/devnet-publish-suite.mjs merkle   # on the 25-node devnet
 //   .\scripts\devnet.ps1 stop                      # ALWAYS: removes the manifest
 //
-// Cases: small (100 KiB), folder (2 files, nested), medium (20 MiB, past the
-// ~12 MiB shrunk-data-map size), large (300 MiB, 80 chunks — wave-batch on 10
-// nodes, Merkle on 25). Test data is random, generated once into
-// %TEMP%\anttorrent-devnet-suite and reused across runs. Each run uses a fresh
-// random infohash, so a re-run of stored content pays only for a new beacon.
+// Cases (each is a "torrent": a name and a file list, as qBittorrent reports):
+//   small  — one 100 KiB file (bundle only)
+//   folder — two files, nested (bundle only)
+//   medium — one 20 MiB file, past the ~12 MiB shrunk-data-map size (bundle)
+//   mixed  — a 130 MiB file published on its own, plus small files including
+//            a 2-byte one, which only works inside the bundle
+//   large  — one 300 MiB file: 80 chunks, where Merkle would bill 128, so the
+//            payment-mode rule must pay wave-batch
+//   merkle — one 490 MB file: ~121 chunks, Merkle within tolerance, so Merkle
+//            on a devnet with 16+ peers
+// Test data is random, generated once into %TEMP%\anttorrent-devnet-suite and
+// reused across runs. Each run uses a fresh random infohash, so a re-run of
+// stored content pays only for a new beacon and manifest.
 //
 // Devnet only. Never point this at mainnet: it pays without asking.
 import { chromium } from 'playwright-core'
@@ -29,7 +39,6 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
 
 const DEVTOOLS = process.env.DEVTOOLS_URL ?? 'http://127.0.0.1:9222'
 const ROOT = join(tmpdir(), 'anttorrent-devnet-suite')
@@ -37,19 +46,29 @@ const DATA = join(ROOT, 'data')
 const OUT = join(ROOT, 'out')
 const MiB = 1024 * 1024
 
+// Each case is a torrent: its name and its files (paths relative to DATA, the
+// "save path"), exactly the shape qBittorrent's file list has.
 const CASES = {
-  small: { path: join(DATA, 'small.bin'), files: { 'small.bin': 100 * 1024 } },
-  folder: { path: join(DATA, 'folder'), files: { 'folder/a.bin': 30_000, 'folder/sub/b.bin': 50_000 } },
-  medium: { path: join(DATA, 'medium.bin'), files: { 'medium.bin': 20 * MiB } },
-  large: { path: join(DATA, 'large.bin'), files: { 'large.bin': 300 * MiB } }
+  small: { name: 'small.bin', files: { 'small.bin': 100 * 1024 } },
+  folder: { name: 'folder', files: { 'folder/a.bin': 30_000, 'folder/sub/b.bin': 50_000 } },
+  medium: { name: 'medium.bin', files: { 'medium.bin': 20 * MiB } },
+  mixed: {
+    name: 'mixed',
+    files: { 'mixed/big.bin': 130 * MiB, 'mixed/cover.jpg': 50_000, 'mixed/notes/readme.txt': 3000, 'mixed/tiny.txt': 2 }
+  },
+  large: { name: 'large.bin', files: { 'large.bin': 300 * MiB } },
+  merkle: { name: 'merkle.bin', files: { 'merkle.bin': 490_000_000 } }
 }
 
 const wanted = (process.argv[2] ?? 'small,folder,medium').split(',')
 for (const name of wanted) if (!CASES[name]) throw new Error(`unknown case '${name}' (use: ${Object.keys(CASES).join(', ')})`)
 
 const sha = p => createHash('sha256').update(readFileSync(p)).digest('hex')
-// Windows ships bsdtar as System32\tar.exe; Git Bash's GNU tar reads `C:` as a remote host.
-const TAR = process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+
+// Where a torrent file lands after retrieval: under its path with the
+// torrent's root folder stripped (publish_layout.rs). Test names need no
+// sanitising, so that is the whole mapping.
+const entryPath = (c, rel) => (rel.startsWith(`${c.name}/`) ? rel.slice(c.name.length + 1) : rel)
 
 // Generate any missing test data.
 mkdirSync(OUT, { recursive: true })
@@ -113,68 +132,78 @@ for (let i = 0; ; i++) {
 
 const results = []
 for (const name of wanted) {
-  const path = CASES[name].path
-  const torrent = { content_path: path, infohash_v1: randomBytes(20).toString('hex'), infohash_v2: '' }
-  console.log(`\n== ${name}: ${path}`)
+  const c = CASES[name]
+  const torrent = { name: c.name, savePath: DATA, infohash_v1: randomBytes(20).toString('hex'), infohash_v2: '' }
+  const files = Object.entries(c.files).map(([rel, size], index) => ({ index, name: rel, size, progress: 1 }))
+  console.log(`\n== ${name}: ${files.length} file(s)`)
   const started = Date.now()
 
-  const r = await page.evaluate(async t => {
-    const s = await import('/src/autonomi/autonomiService.ts')
-    const q = await s.preparePublish(t)
-    const prepared = {
-      mode: q.raw.payment_mode,
-      chunks: q.raw.total_chunks,
-      already: q.raw.already_stored,
-      cost: q.costAnt,
-      upper: q.costIsUpperBound,
-      payments: q.payments,
-      address: q.address,
-      beacon: q.raw.beacon_address
-    }
-    const outcome = await s.completePublish(q)
-    return { prepared, outcome }
-  }, torrent)
+  const r = await page.evaluate(
+    async ([t, f]) => {
+      const s = await import('/src/autonomi/autonomiService.ts')
+      const q = await s.preparePublish(t, f)
+      const prepared = {
+        mode: q.raw.payment_mode,
+        chunks: q.raw.total_chunks,
+        already: q.raw.already_stored,
+        cost: q.costAnt,
+        upper: q.costIsUpperBound,
+        payments: q.payments,
+        address: q.address,
+        storage: q.raw.manifest_storage,
+        waveBudget: `${q.raw.wave_budget_used}/${q.raw.wave_budget_chunks}`,
+        entries: q.raw.entries.map(e => `${e.path} [${e.kind}, ${e.files} file(s), ${e.chunks} chunks, ${e.payment_mode}]`)
+      }
+      const outcome = await s.completePublish(q)
+      return { prepared, outcome }
+    },
+    [torrent, files]
+  )
   const seconds = Math.round((Date.now() - started) / 1000)
-  console.log('  prepared:', JSON.stringify(r.prepared))
+  const { entries, ...summary } = r.prepared
+  console.log('  prepared:', JSON.stringify(summary))
+  for (const e of entries) console.log('    entry', e)
   console.log(`  paid: ${r.outcome.costAnt.toFixed(4)} test ANT; ${seconds} s`)
   if (r.outcome.address !== r.prepared.address) throw new Error('address changed between prepare and store')
 
-  // Round trip: download by the public address and compare with the original.
-  const dest = join(OUT, `${name}.download`)
-  await invoke('download_public', { transferId: `suite-${name}-${Date.now()}`, address: r.outcome.address, destPath: dest })
-  let roundTrip
-  if (name === 'folder') {
-    const x = join(OUT, 'folder-x')
-    rmSync(x, { recursive: true, force: true })
-    mkdirSync(x, { recursive: true })
-    execFileSync(TAR, ['-xf', dest, '-C', x])
-    roundTrip = Object.keys(CASES.folder.files).every(rel => sha(join(x, rel)) === sha(join(DATA, rel)))
-  } else {
-    roundTrip = sha(dest) === sha(path)
-  }
-  console.log('  round trip byte-identical:', roundTrip)
-
-  // Re-prepare: content and beacon must both already be stored.
-  const again = await page.evaluate(async t => {
-    const s = await import('/src/autonomi/autonomiService.ts')
-    const q = await s.preparePublish(t)
-    const due = {
-      address: q.address,
-      content: q.raw.content_payments.length,
-      merkleBatches: q.raw.merkle_batches.length,
-      beacon: q.raw.beacon_payments.length,
-      already: q.raw.already_stored,
-      total: q.raw.total_chunks
+  // Round trip: retrieve by the manifest's address, compare every file.
+  const dest = join(OUT, name)
+  rmSync(dest, { recursive: true, force: true })
+  const got = await invoke('retrieve_publish', { address: r.outcome.address, manifestStorage: r.prepared.storage, destDir: dest })
+  const mismatched = Object.keys(c.files).filter(rel => {
+    try {
+      return sha(join(dest, entryPath(c, rel))) !== sha(join(DATA, rel))
+    } catch {
+      return true
     }
-    await s.cancelPublish(q)
-    return due
-  }, torrent)
-  const nothingDue = again.address === r.outcome.address && again.content === 0 && again.merkleBatches === 0 && again.beacon === 0
+  })
+  const roundTrip = got.failed.length === 0 && mismatched.length === 0
+  console.log('  retrieved:', JSON.stringify(got), mismatched.length ? `MISMATCHED: ${mismatched.join(', ')}` : '', '-> byte-identical:', roundTrip)
+
+  // Re-prepare: entries, manifest and beacon must all already be stored.
+  const again = await page.evaluate(
+    async ([t, f]) => {
+      const s = await import('/src/autonomi/autonomiService.ts')
+      const q = await s.preparePublish(t, f)
+      const due = {
+        address: q.address,
+        wave: q.raw.wave_payments.length,
+        merkleBatches: q.raw.merkle_batches.length,
+        already: q.raw.already_stored,
+        total: q.raw.total_chunks
+      }
+      await s.cancelPublish(q)
+      return due
+    },
+    [torrent, files]
+  )
+  const nothingDue = again.address === r.outcome.address && again.wave === 0 && again.merkleBatches === 0
   console.log('  re-prepare:', JSON.stringify(again), '-> nothing due:', nothingDue)
 
   results.push({
     name,
     mode: r.prepared.mode,
+    entries: entries.length,
     chunks: r.prepared.chunks,
     quoted: r.prepared.cost,
     upperBound: r.prepared.upper,

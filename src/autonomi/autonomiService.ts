@@ -12,39 +12,64 @@
  * §3.5 of the spec.
  *
  * Publishing is two steps, so the user sees the cost before paying:
- *  1. `preparePublish` — Rust encrypts (tarring a folder first), quotes the
- *     content and the beacon, and parks the upload. Nothing is paid.
- *  2. `completePublish` — the wallet pays, then Rust stores the content and,
- *     only after that succeeds, the beacon.
+ *  1. `preparePublish` — Rust lays the torrent out as a hybrid manifest
+ *     (spec §4.1: files ≥ 128 MiB on their own, the rest in one tar bundle),
+ *     encrypts and quotes every part, the manifest and the beacon, and parks
+ *     them. Nothing is paid.
+ *  2. `completePublish` — the wallet pays, then Rust stores the parts, then
+ *     the manifest, then the beacon, each only after the one before.
+ *
+ * The torrent's file list comes from the caller: this module never talks to
+ * qBittorrent (the `src/autonomi/` boundary).
  *
  * Inside Tauri these call `publish_ops.rs`. In a plain browser (the
  * VueTorrent demo, no Tauri bridge) they fall back to stubs, so the UI can
  * still be exercised end-to-end without a network or a wallet.
  */
+import type { TorrentFile } from '@/types/qbit/models'
 import { Torrent } from '@/types/vuetorrent'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { formatUnits } from 'viem'
-import { merkleWorstCaseAtto, payForMerkleTree, payForQuotes, RawPayment, SerializedPoolCommitment } from './payment'
+import { MAX_PAYMENTS_PER_BATCH, merkleWorstCaseAtto, payForMerkleTree, payForQuotes, RawPayment, SerializedPoolCommitment } from './payment'
 import { getWagmiConfig } from './wallet'
+
+/** One part of a publish (`EntrySummary` in publish_ops.rs). */
+interface RawEntry {
+  path: string
+  size: number
+  kind: 'file' | 'bundle'
+  files: number
+  payment_mode: 'wave-batch' | 'merkle'
+  chunks: number
+}
 
 /** What `prepare_publish` returns (`PublishQuote` in publish_ops.rs). */
 interface RawQuote {
   publish_id: string
   payment_mode: 'wave-batch' | 'merkle'
-  content_payments: RawPayment[]
+  /** Every wave-batch payment: parts, manifest chunk and beacon. */
+  wave_payments: RawPayment[]
+  /** Every Merkle batch, in the order `confirm_publish` wants winners. */
   merkle_batches: { depth: number; pool_commitments: SerializedPoolCommitment[]; timestamp: number }[]
-  beacon_payments: RawPayment[]
   wave_total_atto: string
+  /** The manifest's address: the torrent's published address. */
   address: string
+  manifest_storage: 'chunk' | 'file'
   beacon_address: string
   total_chunks: number
   already_stored: number
   is_folder: boolean
+  entries: RawEntry[]
+  paths_version: string
+  /** Wave-batch chunks this publish may hold in memory, and how many it uses. */
+  wave_budget_chunks: number
+  wave_budget_used: number
 }
 
 /** What `confirm_publish` returns (`PublishResult` in publish_ops.rs). */
 interface RawResult {
   address: string
+  manifest_storage: 'chunk' | 'file'
   beacon_address: string
   beacon_stored: boolean
   chunks_stored: number
@@ -100,37 +125,47 @@ function merkleUpperBoundAtto(batches: RawQuote['merkle_batches']): bigint {
 
 /**
  * Step 1: quote a publish. Returns the cost to show before the user
- * confirms. Throws if Autonomi is unreachable or the content is missing.
+ * confirms. Throws if Autonomi is unreachable, a file is missing, or the
+ * torrent is not completely downloaded.
+ *
+ * `files` is the torrent's file list from qBittorrent (`getTorrentFiles`).
  */
-export async function preparePublish(torrent: Torrent): Promise<PublishQuote> {
+export async function preparePublish(torrent: Torrent, files: TorrentFile[]): Promise<PublishQuote> {
   if (!isTauri()) {
     await delay(STUB_PREPARE_DELAY_MS)
     return { id: crypto.randomUUID(), costAnt: STUB_QUOTE_ANT, costIsUpperBound: false, payments: 1, isFolder: false, address: fakeAddress(), raw: null }
   }
 
+  // A torrent with files deselected can reach 100% without them; publishing
+  // would silently leave them out.
+  const missing = files.filter(f => f.progress < 1)
+  if (missing.length > 0) {
+    throw new Error(`Publish needs every file in the torrent downloaded — ${missing.length} ${missing.length === 1 ? 'is' : 'are'} not.`)
+  }
+
   const raw = await invoke<RawQuote>('prepare_publish', {
     request: {
       publish_id: crypto.randomUUID(),
-      content_path: torrent.content_path,
+      torrent_name: torrent.name,
+      save_path: torrent.savePath,
+      files: files.map(f => ({ index: f.index, name: f.name, size: f.size })),
       infohash_v1: torrent.infohash_v1 || null,
       infohash_v2: torrent.infohash_v2 || null
     }
   })
 
-  const beaconAtto = raw.beacon_payments.reduce((s, [, , amount]) => s + BigInt(amount), 0n)
-  const isMerkle = raw.payment_mode === 'merkle'
-  const costAtto = isMerkle ? merkleUpperBoundAtto(raw.merkle_batches) + beaconAtto : BigInt(raw.wave_total_atto)
-  // Wave-batch: content and beacon share one payForQuotes call. Merkle: one
-  // payForMerkleTree per batch, plus one payForQuotes for the beacon.
-  const waveCalls = raw.content_payments.length + raw.beacon_payments.length > 0 ? 1 : 0
-  const payments = isMerkle ? raw.merkle_batches.length + (raw.beacon_payments.length > 0 ? 1 : 0) : waveCalls
+  const isMerkle = raw.merkle_batches.length > 0
+  const costAtto = merkleUpperBoundAtto(raw.merkle_batches) + BigInt(raw.wave_total_atto)
+  // One payForMerkleTree per Merkle batch, then one payForQuotes for every
+  // wave-batch payment, which sends a transaction per 256 payments.
+  const payments = raw.merkle_batches.length + Math.ceil(raw.wave_payments.length / MAX_PAYMENTS_PER_BATCH)
 
   return { id: raw.publish_id, costAnt: toAnt(costAtto), costIsUpperBound: isMerkle, payments, isFolder: raw.is_folder, address: raw.address, raw }
 }
 
 /**
- * Step 2: pay and store. Resolves with the public address once the content
- * and the beacon are both on the network.
+ * Step 2: pay and store. Resolves with the manifest's address once every
+ * part, the manifest and the beacon are on the network.
  *
  * If the payment itself fails, nothing was spent and the prepared publish is
  * released. If storing fails *after* payment, the error says so — that is
@@ -149,17 +184,13 @@ export async function completePublish(quote: PublishQuote): Promise<PublishOutco
   const winnerPoolHashes: (string | null)[] = []
 
   try {
-    if (raw.payment_mode === 'merkle') {
-      for (const batch of raw.merkle_batches) {
-        const result = await payForMerkleTree(config, batch.depth, batch.pool_commitments, BigInt(batch.timestamp))
-        winnerPoolHashes.push(result.winnerPoolHash)
-        paidAtto += result.totalPaid
-      }
-      const beacon = await payForQuotes(config, raw.beacon_payments)
-      txHashes = beacon.txHashMap
-      paidAtto += beacon.totalPaid
-    } else {
-      const result = await payForQuotes(config, [...raw.content_payments, ...raw.beacon_payments])
+    for (const batch of raw.merkle_batches) {
+      const result = await payForMerkleTree(config, batch.depth, batch.pool_commitments, BigInt(batch.timestamp))
+      winnerPoolHashes.push(result.winnerPoolHash)
+      paidAtto += result.totalPaid
+    }
+    if (raw.wave_payments.length > 0) {
+      const result = await payForQuotes(config, raw.wave_payments)
       txHashes = result.txHashMap
       paidAtto += result.totalPaid
     }

@@ -70,8 +70,17 @@ ant-core = "=0.14.0"
 # line on every ant-core bump.
 evmlib = "0.10"
 hex = "0.4"
-# Publish: a folder torrent is packed into a deterministic tar (publish_ops.rs).
+# Publish: small files are packed into a deterministic tar bundle
+# (publish_layout.rs, spec §4.1).
 tar = "0.4"
+# Publish: the case fold behind the anttorrent-paths-v1 collision rule. Ours,
+# not ant-core's, so an upstream change cannot move published addresses.
+unicode-normalization = "0.1"
+# Retrieve: ant-core's `extract_manifest` takes a CancellationToken.
+tokio-util = "0.7"
+# Publish: available memory sizes the wave-batch budget (publish_layout.rs).
+# Same version ant-core already pulls in.
+sysinfo = { version = "0.32", default-features = false, features = ["system"] }
 bytes = "1"
 sha2 = "0.10"
 zip = "2"
