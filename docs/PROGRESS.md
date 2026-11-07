@@ -3,42 +3,173 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-11-01 (end of session) · branch `re-parent-vuetorrent`,
-pushed to `origin` · Phase 6 work in progress · spec **v1.2**
+**Last updated:** 2026-11-07 (end of session) · branch `re-parent-vuetorrent` ·
+Phase 6 work in progress · spec **v1.2**
 
 ## Start here next session
 
-**Where Phase 6 stands.**
-- **Done:** steps 0 and 0b of "What is left in Phase 6" below — the
-  ant-core 0.14 bump, then the hybrid manifest format with the cheaper
-  payment mode inside a memory budget. Both are green on devnet.
-- **Also fixed this session:**
-  - qBittorrent's update popup (wrong setting key);
-  - a startup race that could leave the app disconnected from qBittorrent;
-  - the devnet publish suite is now committed as
-    `scripts/devnet-publish-suite.mjs`.
+**Where Phase 6 stands (2026-11-07).** Every devnet item is done except
+multi-batch Merkle. Done this session, all verified on devnet (details in
+the 2026-11-07 entries below):
+- **Stack:** bumped to ant-core 0.15.0 / ant-cli 0.3.13 / ant-node 0.24.0.
+- **Dual beacons:** hybrid torrents now get two beacons (spec §4.3).
+- **qBittorrent:** on the libtorrent 2.0 build (same 5.2.2).
+- **Resumable storing:** storing after payment is resumable.
+- **Item 4 done:** a real torrent was published through the Publish dialog.
 
-**Next, in order** (items in "What is left in Phase 6"):
-1. **Item 4 — publish a real completed torrent through the Publish dialog**
-   on devnet. The suite calls the same service the dialog uses, but not the
-   dialog itself. Free, and the last check before mainnet.
-2. **Item 2 — resumable finalize.** A part that stores only partially must
-   not lose its payment; check what ant-core 0.14 offers first.
-3. **Item 1 — mainnet acceptance.** This needs the owner's phone wallet and
-   a small ANT balance.
+**Next, in order:**
+1. **Investigate the Merkle under-replication finding** (below) before any
+   Merkle-mode publish on mainnet. Wave-batch publishes are unaffected.
+   Small acceptance torrents pay wave-batch.
+2. **Run `multibatch`** (item 3): `node scripts/devnet-publish-suite.mjs
+   multibatch` on the 25-node devnet. Its 1.2 GB test file is already
+   generated in the suite data folder (anttorrent-devnet-suite/data under %TEMP%). Allow about an hour.
+3. **Mainnet acceptance** (item 1) with the owner's phone wallet, which is
+   funded. It also needs a little ETH on Arbitrum for gas. Publish a small
+   single file and a small folder, then a hybrid torrent so both beacons
+   are checked.
 
-**Loose ends found this session, none blocking:**
-- **ESLint can't run:** `.eslintrc.cjs` references
-  `@vue/typescript/recommended`, which isn't installed.
-- **Plain `tsc` flags one error** in `src/autonomi/wallet.ts` (AppKit type).
-  It predates this session.
-- **Unverified:** the sanitiser on real non-Windows filenames, and reading
-  a publish with the `ant` CLI.
+**This session's work is uncommitted** unless the owner asked for a commit
+— check `git status`.
 
-This session's commits, oldest first: `4777dd53` spec v1.2 decisions ·
-`4770722f` ant-core 0.14 bump · `c1f2ed95` devnet suite · `43220b28`
-qBittorrent update check · `378bbf4b` hybrid manifest · `704c10a9`
-qBittorrent startup race.
+## 2026-11-07 — Phase 6 work (code)
+
+- **Bump:** ant-core 0.15.0, ant-cli 0.3.13 and ant-node 0.24.0
+  (ant-devnet reinstalled); evmlib stays 0.10.0.
+  - **No code changes were needed;** `cargo check` gives zero warnings.
+  - The upstream file-finalize code did not change from 0.14 to 0.15.
+- **Dual beacons** (`beacon_bytes` → one per infohash, v1 then v2):
+  - Wire fields are now `beacon_addresses: string[]` and
+    `beacons_stored: number`.
+  - Beacons stay out of `total_chunks`, so figures remain comparable
+    with earlier runs.
+- **qBittorrent:** the sidecar is now the `_lt20_` installer of 5.2.2.
+  - **Verified live:** `app/buildInfo` reports libtorrent 2.0.13.0, Qt
+    6.10.3, and login still returns 204.
+  - **Phase 2c probes:** the qBittorrent version is unchanged, so the Web
+    API probes still stand.
+- **Resumable storing (item 2).**
+  - **Backend:** `confirm_publish` uses ant-core's resumable finalize
+    (wave-batch and Merkle). It retries a partial store twice (10 s, then
+    30 s). If chunks are still missing, it returns
+    `{state: "stalled"}` and parks the remaining paid work (resume
+    handles, paid manifest and beacon chunks) in
+    `PublishState::stalled`. The new `resume_publish` command finishes
+    it with no new quote or payment. `cancel_publish` also drops a
+    stalled publish. Stalled publishes are never garbage-collected; they
+    are lost on quit, because the handles are not serialisable.
+  - **Frontend:** `PublishStalledError` in `autonomiService.ts`.
+    `useAutonomiStore.canResume` / `resume` keep a session-only map,
+    deliberately not persisted.
+  - **UI:** the badge reads "Paid — finish publishing", and the detail
+    tab has a "Finish publishing (already paid)" button. Neither needs
+    the dialog or a payment.
+  - **Shared helper:** the new `composables/PublishRunner.ts` produces
+    the toasts for the dialog, badge and detail tab.
+  - **Test hook:** `ANTTORRENT_FAULT_STALL_ONCE=1` (debug builds only)
+    forces the first publish of a session to stall before its manifest.
+  - **Suite:** the devnet suite resumes stalled publishes and reports
+    `resumed`.
+- **Checks:**
+  - `cargo test --lib` 24/24; `cargo check` with zero warnings.
+  - `vue-tsc` clean; `npm test` 13 files / 68 tests (3 new: stall then
+    resume, a failed resume dropping the offer, a plain failure not
+    resumable).
+- **Devnet suite on 0.15, 10 nodes.** Every case was byte-identical
+  through `retrieve_publish`, with nothing due on re-prepare:
+
+  | Case | Beacons | Chunks | Paid (test ANT) | Note |
+  |---|---|---|---|---|
+  | small | 1 | 5 | 0.0703 | **injected stall, then resumed: paid once** |
+  | hybrid (new) | 2 | 5 | 0.0820 | +0.0117 = exactly one extra beacon |
+  | folder | 1 | 5 | 0.0703 | |
+  | medium | 1 | 11 | 0.1406 | |
+  | mixed | 1 | 42 | 0.5039 | |
+  | large | 1 | 81 | 0.9609 | |
+
+  Every figure matches the 2026-11-01 run on 0.14.
+- **25 nodes:**
+  - `large`: 0.9609, byte-identical, nothing due.
+  - `merkle`: 1.5234 (the same as 2026-11-01), byte-identical — **but
+    nothing due FAILED** (next bullet).
+  - `multibatch`: stopped before paying, at the owner's request to
+    finish early.
+- **Finding — Merkle publish leaves 2 of 121 content chunks below the
+  "already stored" threshold. OPEN, must be investigated before any
+  Merkle publish on mainnet.**
+  - **Re-prepare right after the publish:** 120/122 stored, 2 wave
+    payments due.
+  - **Fresh prepare 30 minutes later** (new infohash): 119/122 stored —
+    the new manifest plus the same 2 content chunks.
+  - **Yet retrieval is byte-identical.** So those chunks exist on at least
+    one node, but on fewer than the quote's existence check counts as
+    stored.
+  - **Not seen on 2026-11-01** (0.14, non-resumable Merkle finalize, same
+    case, nothing due). Suspects:
+    - the switch to `finalize_upload_merkle_multi_resumable` reporting
+      `Complete` with chunks short of quorum;
+    - ant-node 0.24 / ant-protocol 6 behaviour;
+    - devnet replication.
+  - **Next step:** find which 2 chunks and how many close-group peers
+    hold each. Then run the same case through the non-resumable call on
+    0.15 to separate the suspects.
+- **Item 4 — publish through the real dialog: PASSED on devnet.**
+  - **Setup:** qBittorrent's own torrent creator (`/torrentcreator/addTask`,
+    `format=hybrid`, seeding from source) made a 3-file hybrid torrent.
+    qBittorrent reported both infohashes and 100% progress.
+  - **Driven:** the UI was clicked through over WebView2 DevTools: the
+    row's "Publish to Autonomi" chip, the quote `0.08 ANT`, Publish
+    disabled until attested, then attest and Publish.
+  - **Result:** pin `pinned` at a cost of 0.0820 (two beacons), success
+    toast, row badge "Published", `retrieve_publish` byte-identical for
+    all 3 files, no page errors.
+  - **Driver:** the script was a throwaway in the session scratchpad.
+    Worth committing a cleaned-up version as `scripts/devnet-ui-publish.mjs`.
+
+## 2026-11-07 — owner answers and new findings (docs only)
+
+- **Beacon for hybrid torrents: write both beacons** (v1 and v2).
+  - **The owner delegated this choice:** nothing is published yet, so
+    there is no compatibility constraint.
+  - **Why both:** a downloader with no seeds has only what is in its
+    magnet or index entry. Today that is usually the v1 `btih`; in future
+    it will increasingly be v2. Writing both covers either.
+  - **Cost:** one extra raw chunk per hybrid publish.
+  - **Other torrents:** pure v1 and pure v2 torrents write their one
+    beacon, as now.
+  - **To change:** `beacon_bytes` in `publish_ops.rs` currently picks v1
+    only. Implement before the first mainnet publish, then re-run the
+    devnet suite.
+- **Our qBittorrent is the libtorrent 1.2 build**
+  (`qbittorrent_5.2.2_x64_setup.exe`, not the `_lt20_` one).
+  - **Effect:** libtorrent 1.2 has no BitTorrent v2 support, so hybrids
+    load as v1 only (`infohash_v2` empty), and pure-v2 torrents do not
+    load.
+  - **Fix:** switch to an lt20 build (qBittorrent 5.3.0 makes it the
+    default). This is a qBittorrent bump, so re-run the Phase 2c probes.
+- **node2 was removed by the owner** (not left running deliberately). Its
+  54 GB data dir remains in `%APPDATA%\ant\nodes\node-2`. Re-enable only if
+  Phase 7's earnings-source spike needs it. `paid_list.mdb` can be read
+  offline from that dir, and the on-chain balance needs no running node.
+- **Wallet:** the owner has a funded phone wallet for mainnet acceptance.
+- **Platforms (owner, 2026-11-07): finish everything on Windows first.**
+  Linux comes next, then macOS. Test machines: WSL2 on the dev PC for
+  Linux, and the owner's Mac Mini M1 for macOS. An Apple Developer account
+  will come "in due course". The multi-platform path, assessed 2026-11-07:
+  - **CI:** port ant-ui's `release.yml` matrix (it ships all three OSes).
+  - **Linux qBittorrent:** use `userdocs/qbittorrent-nox-static`, which
+    has pinned static builds with libtorrent 2.0.
+  - **macOS qBittorrent:** build qbittorrent-nox from source in CI. There
+    is no reliable prebuilt.
+  - **Unix PID check:** `sidecar::is_pid_running` checks liveness only on
+    Unix. Add an image-name check via `sysinfo`.
+  - **Phase 2c probes:** re-run them on each OS.
+  - **Signing:** macOS needs signing and notarization. Windows can ship
+    unsigned, with SmartScreen warnings.
+- **Upstream moved on 2026-11-05:** ant-cli 0.3.13, ant-core 0.15.0,
+  ant-protocol 6.0.0 and ant-node 0.24.0, with RustSec fixes. Bump before
+  mainnet acceptance. Also: qBittorrent 5.2.4 / 5.3.0, and x0x is at
+  v0.48.1 (we pin 0.27.0).
 
 ## 2026-11-01 — Autonomi review and discovery decision
 
@@ -684,7 +815,7 @@ That is a separate problem the GPL decision does not solve — you cannot
 relicense someone else's code, and a GPL-2-only grant would be outright
 incompatible. Settle with WithAutonomi **before the first distributed build**.
 
-## Live experiment running (do not kill)
+## Live experiment — STOPPED (node2 removed by the owner before 2026-11-07; see that day's entry)
 
 One mainnet node is deliberately left running to accrue real earnings:
 **node2** (registry id `2`), data dir `%APPDATA%/ant/nodes/node-2`, rewards

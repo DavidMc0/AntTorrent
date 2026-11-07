@@ -19,13 +19,15 @@
 > **ant-core / daemon alignment** — COMPLETE, on the current release: crate `ant-core-v0.5.0`, binary `ant-cli-v0.3.1` (the numbers differ — pair by release date). Verified at runtime against mainnet with the correct daemon running. See the resolved block in §6.
 > **§5.0a repository re-parenting** — COMPLETE, August 2026. Base repo is now VueTorrent v2.9.0 with `src-tauri/` on top, re-parented in place so the Phase 1–2c history survives. **Step 7 re-verification PASSED on all nine identity-asserting criteria** — see the resolved blocks in §5.0a, including the sidecar-startup ownership change it forced.
 > **Phases 3, 4 and 5** — COMPLETE (Aug–Sep 2026). Phase 5's UI runs end-to-end on stub data; see `docs/PROGRESS.md`.
-> **Phase 6** — IN PROGRESS (2026-09-27): backend and frontend built on ant-core 0.10.0; a publish has been prepared and quoted against mainnet; the pay-and-store path has not yet run. See `docs/PROGRESS.md`.
+> **Phase 6** — IN PROGRESS: backend and frontend built, on ant-core **0.15.0** / ant-cli 0.3.13 since 2026-11-07. Pay-and-store is verified on devnet: the hybrid manifest, dual beacons for hybrid torrents, resumable storing after payment, and a real qBittorrent torrent published through the dialog. Mainnet has not spent ANT yet. See `docs/PROGRESS.md`.
 > **Phase 6 devnet publish test** — PASSED 2026-09-27 (100 KB to 300 MB, wave-batch and Merkle, all byte-identical). See `docs/PROGRESS.md`.
 > **Discovery decision (2026-11-01)** — per-publisher Autonomi pointers replace EBR. See **§8.0**.
 > **NEXT ACTION:** finish **Phase 6**.
 > 1. ~~Bump to the current Autonomi stack (**ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1**).~~ **DONE 2026-11-01** — devnet suite re-run green on 0.14, every figure identical to 0.10 (see `docs/PROGRESS.md`).
 > 2. ~~Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.~~ **DONE 2026-11-01** — devnet suite green on 10 and 25 nodes (see `docs/PROGRESS.md`).
-> 3. Mainnet acceptance through the real Publish dialog. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
+> 3. ~~Bump to ant-core 0.15.0 / ant-cli 0.3.13 / ant-node 0.24.0; dual beacons for hybrid torrents (§4.3); qBittorrent libtorrent 2.0 build; resumable storing after payment; publish through the real dialog on devnet.~~ **DONE 2026-11-07** (see `docs/PROGRESS.md`).
+> 4. Multi-batch Merkle (>256 chunks) on the 25-node devnet — the `multibatch` suite case; never yet run.
+> 5. Mainnet acceptance through the real Publish dialog with the owner's phone wallet. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
 >
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
 > | Decision | §  | Needed before |
@@ -395,6 +397,8 @@ Alongside the main upload, AntTorrent writes a second tiny artifact: the infohas
 | Upload method | client.chunk_put(beacon_bytes) — a raw single-chunk PUT, not self-encrypted |
 | Payment | **Corrected 2026-09-27 — see the resolved block in §4.4.** Quoted separately; shares the content's `payForQuotes` transaction for wave-batch publishes, needs one extra transaction for Merkle publishes. |
 | Address derivation | Deterministic: address = autonomi_chunk_address(infohash_bytes + marker_bytes). Any client can compute this locally without uploading anything. |
+
+> ⛔ **Resolved (2026-11-07, decided under the owner's delegation): a hybrid (v1 + v2) torrent gets BOTH beacons** — one on its 20-byte v1 infohash, one on its 32-byte v2 infohash, each stored only after the content and manifest. A pure v1 or pure v2 torrent gets its one beacon. Reason: a downloader with no seeds has only the hash in its magnet or index entry — usually the v1 `btih` today, increasingly v2 — and must find the beacon from either on its own. Cost: one extra raw chunk per hybrid publish. A lookup checks every hash the client has. **This requires qBittorrent's libtorrent 2.0 build**: the libtorrent 1.2 build loads hybrids as v1 only and reports no v2 hash, so the sidecar pin is the `_lt20_` installer (see `scripts/download-sidecar-qbittorrent.ps1`). Built in `publish_ops.rs` (`beacon_bytes`).
 
 The beacon's purpose is fast existence checking. Given any .torrent file or magnet link, any AntTorrent client can:
 1. Extract the infohash (v1 SHA-1 or v2 content hash).
