@@ -1,4 +1,4 @@
-﻿# Download the official qBittorrent Windows installer, run it silently to a
+﻿# Download the official qBittorrent Windows installer (libtorrent 2.0 build), run it silently to a
 # temp directory, and place the extracted qbittorrent.exe where Tauri
 # expects it. qBittorrent's GitHub releases ship no portable Windows zip —
 # only an NSIS installer — so this script drives that installer silently
@@ -38,7 +38,13 @@ if (-not $QbitTag) {
 }
 Write-Host "Using qBittorrent $QbitTag"
 $QbitVersion = $QbitTag -replace "^release-", ""
-$Asset = "qbittorrent_${QbitVersion}_x64_setup.exe"
+# The libtorrent 2.0 build, REQUIRED (2026-11-07): libtorrent 1.2 has no
+# BitTorrent v2 support, so it loads hybrid torrents as v1 only (qBittorrent
+# then reports no `infohash_v2`, and the v2 beacon is never written) and
+# cannot load pure-v2 torrents at all. Up to 5.2.x the lt 2.0 installer is the
+# `_lt20_` asset and the plain one is lt 1.2; from 5.3.0 the plain asset is
+# lt 2.0 and lt 1.2 is `_lt12_`. Drop `_lt20` here when bumping to 5.3+.
+$Asset = "qbittorrent_${QbitVersion}_lt20_x64_setup.exe"
 
 $TmpDir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid())) -Force
 try {

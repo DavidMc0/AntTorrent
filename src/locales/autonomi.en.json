@@ -6,6 +6,8 @@
       "publishing": "Publishing…",
       "published": "Published",
       "interrupted": "Interrupted — retry",
+      "stalled": "Paid — finish publishing",
+      "stalledTooltip": "Payment was made, but not everything stored. Finishing costs nothing more. Closing AntTorrent abandons this.",
       "unavailable": "—",
       "publishedTooltip": "Published on Autonomi. Anyone can find and download it."
     },
@@ -58,7 +60,8 @@
     "toast": {
       "published": "“{name}” published to Autonomi",
       "interrupted": "Publishing “{name}” to Autonomi was interrupted",
-      "failed": "Publishing “{name}” failed: {error}"
+      "failed": "Publishing “{name}” failed: {error}",
+      "stalled": "Publishing “{name}” is paid but not finished: {error}"
     },
     "menu": {
       "publish": "Publish to Autonomi…"
@@ -78,7 +81,8 @@
       "costPaid": "Cost paid",
       "copy": "Copy",
       "publishBody": "Publishing makes this content permanently available to everyone, so it can still be downloaded when no one is seeding. It cannot be undone.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "resume": "Finish publishing (already paid)"
     }
   }
 }

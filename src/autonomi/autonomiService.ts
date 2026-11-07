@@ -47,7 +47,7 @@ interface RawEntry {
 interface RawQuote {
   publish_id: string
   payment_mode: 'wave-batch' | 'merkle'
-  /** Every wave-batch payment: parts, manifest chunk and beacon. */
+  /** Every wave-batch payment: parts, manifest chunk and beacons. */
   wave_payments: RawPayment[]
   /** Every Merkle batch, in the order `confirm_publish` wants winners. */
   merkle_batches: { depth: number; pool_commitments: SerializedPoolCommitment[]; timestamp: number }[]
@@ -55,7 +55,8 @@ interface RawQuote {
   /** The manifest's address: the torrent's published address. */
   address: string
   manifest_storage: 'chunk' | 'file'
-  beacon_address: string
+  /** One beacon per infohash the torrent has: v1, then v2. */
+  beacon_addresses: string[]
   total_chunks: number
   already_stored: number
   is_folder: boolean
@@ -66,12 +67,13 @@ interface RawQuote {
   wave_budget_used: number
 }
 
-/** What `confirm_publish` returns (`PublishResult` in publish_ops.rs). */
+/** A completed publish (`PublishResult` in publish_ops.rs). */
 interface RawResult {
   address: string
   manifest_storage: 'chunk' | 'file'
-  beacon_address: string
-  beacon_stored: boolean
+  beacon_addresses: string[]
+  /** Beacons stored by this publish; the rest already existed. */
+  beacons_stored: number
   chunks_stored: number
   total_chunks: number
 }
@@ -87,6 +89,26 @@ export interface PublishQuote {
   /** The public address the content will have. */
   address: string
   raw: RawQuote | null
+}
+
+/** What `confirm_publish` / `resume_publish` return (`ConfirmOutcome`). */
+type RawConfirm = ({ state: 'complete' } & RawResult) | { state: 'stalled'; publish_id: string; message: string }
+
+/**
+ * Paid, but not everything stored yet. The backend keeps the payment
+ * material for this session: `resumePublish(publishId)` finishes the job at
+ * no extra cost. Quitting the app abandons it.
+ */
+export class PublishStalledError extends Error {
+  constructor(
+    readonly publishId: string,
+    /** What was paid, carried so a resume can record it. */
+    readonly costAnt: number,
+    message: string
+  ) {
+    super(message)
+    this.name = 'PublishStalledError'
+  }
 }
 
 export interface PublishOutcome {
@@ -168,8 +190,10 @@ export async function preparePublish(torrent: Torrent, files: TorrentFile[]): Pr
  * part, the manifest and the beacon are on the network.
  *
  * If the payment itself fails, nothing was spent and the prepared publish is
- * released. If storing fails *after* payment, the error says so — that is
- * the case where money can be lost, and it must never read as success.
+ * released. If storing falls short *after* payment, it throws
+ * `PublishStalledError` and the publish can be resumed against the same
+ * payment; any other failure after payment says so in its message. Neither
+ * may ever read as success.
  */
 export async function completePublish(quote: PublishQuote): Promise<PublishOutcome> {
   const raw = quote.raw
@@ -203,12 +227,25 @@ export async function completePublish(quote: PublishQuote): Promise<PublishOutco
     throw new Error(`Payment failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  const result = await invoke<RawResult>('confirm_publish', {
+  const result = await invoke<RawConfirm>('confirm_publish', {
     publishId: raw.publish_id,
     txHashes,
     winnerPoolHashes
   })
-  return { address: result.address, costAnt: toAnt(paidAtto) }
+  return settle(result, toAnt(paidAtto))
+}
+
+/**
+ * Continue a stalled publish against the payment already made: no new quote,
+ * no wallet prompt. Resolves or throws exactly as `completePublish` does.
+ */
+export async function resumePublish(publishId: string, costAnt: number): Promise<PublishOutcome> {
+  return settle(await invoke<RawConfirm>('resume_publish', { publishId }), costAnt)
+}
+
+function settle(result: RawConfirm, costAnt: number): PublishOutcome {
+  if (result.state === 'stalled') throw new PublishStalledError(result.publish_id, costAnt, result.message)
+  return { address: result.address, costAnt }
 }
 
 /** Release a prepared publish the user decided not to pay for. */

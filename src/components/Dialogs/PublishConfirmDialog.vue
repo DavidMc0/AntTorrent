@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import PinSummary from '@/components/Autonomi/PinSummary.vue'
-import { useDialog, usePinDetails } from '@/composables'
+import { useDialog, usePinDetails, usePublishRunner } from '@/composables'
 import { useAutonomiStore, useWalletStore } from '@/stores'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { toast } from 'vue3-toastify'
 
 /**
  * Confirms a Publish to Autonomi — the only way AntTorrent stores anything
@@ -23,6 +22,7 @@ const props = defineProps<{
 const { isOpened } = useDialog(props.guid)
 const { t } = useI18n()
 const autonomiStore = useAutonomiStore()
+const runner = usePublishRunner()
 const walletStore = useWalletStore()
 
 const details = reactive(usePinDetails(props.hash))
@@ -50,11 +50,7 @@ function submit() {
   const quote = details.take()
   if (!quote) return
 
-  const name = torrent.name
-  autonomiStore
-    .publish(props.hash, quote)
-    .then(() => toast.success(t('autonomi.toast.published', { name })))
-    .catch(error => toast.error(t('autonomi.toast.failed', { name, error: error instanceof Error ? error.message : String(error) }), { autoClose: false }))
+  runner.publish(props.hash, torrent.name, quote)
 
   close()
 }

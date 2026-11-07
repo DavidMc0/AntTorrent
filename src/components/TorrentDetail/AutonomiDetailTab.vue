@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
+import { usePublishRunner } from '@/composables'
 import { formatTimeMs } from '@/helpers'
 import { useAutonomiStore, useDialogStore, useVueTorrentStore } from '@/stores'
 import { Torrent } from '@/types/vuetorrent'
@@ -14,10 +15,13 @@ const { t } = useI18n()
 const autonomiStore = useAutonomiStore()
 const dialogStore = useDialogStore()
 const vuetorrentStore = useVueTorrentStore()
+const runner = usePublishRunner()
 
 const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
 const isPublishing = computed(() => pin.value.status === 'uploading')
 const canPublish = computed(() => props.torrent.progress >= 1 && ['unpinned', 'interrupted'].includes(pin.value.status))
+/** Paid this session but not fully stored: finishing needs no dialog and no payment. */
+const canResume = computed(() => pin.value.status === 'interrupted' && autonomiStore.canResume(props.torrent.hash))
 
 function openPublish() {
   dialogStore.createDialog(PublishConfirmDialog, { hash: props.torrent.hash })
@@ -69,7 +73,10 @@ async function copyAddress() {
     <v-card v-if="canPublish" variant="outlined" color="warning" class="mt-2">
       <v-card-text class="text-medium-emphasis">{{ t('autonomi.detail.publishBody') }}</v-card-text>
       <v-card-actions>
-        <v-btn color="warning" variant="tonal" prepend-icon="mdi-earth" @click="openPublish">
+        <v-btn v-if="canResume" color="warning" variant="flat" prepend-icon="mdi-cloud-upload" @click="runner.resume(torrent.hash, torrent.name)">
+          {{ t('autonomi.detail.resume') }}
+        </v-btn>
+        <v-btn v-else color="warning" variant="tonal" prepend-icon="mdi-earth" @click="openPublish">
           {{ pin.status === 'interrupted' ? t('autonomi.detail.retry') : t('autonomi.dialog.publish.title') + '…' }}
         </v-btn>
       </v-card-actions>

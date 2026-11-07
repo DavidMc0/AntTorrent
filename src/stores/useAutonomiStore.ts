@@ -1,4 +1,4 @@
-import { completePublish, PublishQuote } from '@/autonomi/autonomiService'
+import { completePublish, PublishOutcome, PublishQuote, PublishStalledError, resumePublish } from '@/autonomi/autonomiService'
 import { backendStorage } from '@/services/backend'
 import { Torrent } from '@/types/vuetorrent'
 import { defineStore } from 'pinia'
@@ -119,21 +119,49 @@ export const useAutonomiStore = defineStore(
     }
 
     /**
-     * Run a publish through to a terminal state. Lives in the store rather
-     * than the dialog so it survives the dialog closing.
-     *
-     * Rejects if the publish fails, after marking it `interrupted`.
+     * Paid publishes whose storing stalled this session, by torrent hash.
+     * Deliberately not part of the store's state (so never persisted): the
+     * backend's resume handles die with the process, and a resume offered
+     * after a restart could only fail.
      */
-    async function publish(hash: string, quote: PublishQuote): Promise<string> {
+    const stalled = reactive<Record<string, { publishId: string; costAnt: number }>>({})
+
+    /** Whether `resume(hash)` can finish a paid publish without paying again. */
+    function canResume(hash: string): boolean {
+      return hash in stalled
+    }
+
+    async function runToEnd(hash: string, attempt: () => Promise<PublishOutcome>): Promise<string> {
       markUploading(hash)
       try {
-        const { address, costAnt } = await completePublish(quote)
+        const { address, costAnt } = await attempt()
+        delete stalled[hash]
         markPinned(hash, address, costAnt)
         return address
       } catch (error) {
+        if (error instanceof PublishStalledError) stalled[hash] = { publishId: error.publishId, costAnt: error.costAnt }
+        else delete stalled[hash]
         markInterrupted(hash)
         throw error
       }
+    }
+
+    /**
+     * Run a publish through to a terminal state. Lives in the store rather
+     * than the dialog so it survives the dialog closing.
+     *
+     * Rejects if the publish fails, after marking it `interrupted`; a
+     * `PublishStalledError` leaves it resumable (`canResume`).
+     */
+    function publish(hash: string, quote: PublishQuote): Promise<string> {
+      return runToEnd(hash, () => completePublish(quote))
+    }
+
+    /** Finish a stalled publish against the payment already made. */
+    function resume(hash: string): Promise<string> {
+      const s = stalled[hash]
+      if (!s) return Promise.reject(new Error('Nothing to resume for this torrent'))
+      return runToEnd(hash, () => resumePublish(s.publishId, s.costAnt))
     }
 
     /**
@@ -198,6 +226,8 @@ export const useAutonomiStore = defineStore(
       markInterrupted,
       markPinned,
       publish,
+      canResume,
+      resume,
       matchesFilter,
       syncFromTorrents,
       $reset: () => {

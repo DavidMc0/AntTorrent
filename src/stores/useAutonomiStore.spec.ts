@@ -1,3 +1,4 @@
+import * as service from '@/autonomi/autonomiService'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -124,5 +125,60 @@ describe('useAutonomiStore — Phase 5', () => {
 
     expect(autonomi.pinnedCount).toBe(1)
     expect(autonomi.notPinnedCount).toBe(1)
+  })
+})
+
+describe('useAutonomiStore — stalled publishes (Phase 6)', () => {
+  const quote = { id: 'q', costAnt: 0.3, costIsUpperBound: false, payments: 1, isFolder: false, address: 'cd'.repeat(32), raw: null }
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('keeps a stalled publish resumable, then finishes it at the cost already paid', async () => {
+    useTorrentStore().torrents = [torrent('aaa', 1)]
+    const autonomi = useAutonomiStore()
+    await nextTick()
+    vi.spyOn(service, 'completePublish').mockRejectedValue(new service.PublishStalledError('pub-1', 0.3, '2 of 5 chunks stored'))
+    const resume = vi.spyOn(service, 'resumePublish').mockResolvedValue({ address: 'cd'.repeat(32), costAnt: 0.3 })
+
+    await expect(autonomi.publish('aaa', quote)).rejects.toBeInstanceOf(service.PublishStalledError)
+    expect(autonomi.getPin('aaa').status).toBe('interrupted')
+    expect(autonomi.canResume('aaa')).toBe(true)
+    // Never persisted: the backend's resume handle dies with the process.
+    expect(JSON.stringify(autonomi.$state)).not.toContain('pub-1')
+
+    await autonomi.resume('aaa')
+    expect(resume).toHaveBeenCalledWith('pub-1', 0.3)
+    expect(autonomi.getPin('aaa').status).toBe('pinned')
+    expect(autonomi.getPin('aaa').cost).toBe(0.3)
+    expect(autonomi.canResume('aaa')).toBe(false)
+  })
+
+  it('drops the resume offer when finishing fails outright', async () => {
+    useTorrentStore().torrents = [torrent('aaa', 1)]
+    const autonomi = useAutonomiStore()
+    await nextTick()
+    vi.spyOn(service, 'completePublish').mockRejectedValue(new service.PublishStalledError('pub-1', 0.3, 'short'))
+    vi.spyOn(service, 'resumePublish').mockRejectedValue(new Error('Nothing to resume for this publish'))
+
+    await expect(autonomi.publish('aaa', quote)).rejects.toThrow()
+    await expect(autonomi.resume('aaa')).rejects.toThrow('Nothing to resume')
+    expect(autonomi.getPin('aaa').status).toBe('interrupted')
+    expect(autonomi.canResume('aaa')).toBe(false)
+  })
+
+  it('a plain failure is not resumable', async () => {
+    useTorrentStore().torrents = [torrent('aaa', 1)]
+    const autonomi = useAutonomiStore()
+    await nextTick()
+    vi.spyOn(service, 'completePublish').mockRejectedValue(new Error('Payment failed: user rejected'))
+
+    await expect(autonomi.publish('aaa', quote)).rejects.toThrow('Payment failed')
+    expect(autonomi.canResume('aaa')).toBe(false)
+    await expect(autonomi.resume('aaa')).rejects.toThrow('Nothing to resume')
   })
 })

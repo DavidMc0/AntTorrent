@@ -976,6 +976,7 @@ pub fn run() {
             autonomi_ops::get_connection_status,
             publish_ops::prepare_publish,
             publish_ops::confirm_publish,
+            publish_ops::resume_publish,
             publish_ops::cancel_publish,
             publish_ops::retrieve_publish,
             updater_channel::check_for_update_custom,

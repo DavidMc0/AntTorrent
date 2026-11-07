@@ -29,6 +29,10 @@
 //            payment-mode rule must pay wave-batch
 //   merkle — one 490 MB file: ~121 chunks, Merkle within tolerance, so Merkle
 //            on a devnet with 16+ peers
+//   multibatch — one 1.2 GB file: ~288 chunks, more than one 256-leaf Merkle
+//            batch, so two payForMerkleTree calls (25-node devnet; slow)
+//   hybrid — one 100 KiB file in a hybrid (v1 + v2) torrent: both beacons
+//            must be quoted, then stored (nothing due on re-prepare)
 // Test data is random, generated once into %TEMP%\anttorrent-devnet-suite and
 // reused across runs. Each run uses a fresh random infohash, so a re-run of
 // stored content pays only for a new beacon and manifest.
@@ -57,7 +61,9 @@ const CASES = {
     files: { 'mixed/big.bin': 130 * MiB, 'mixed/cover.jpg': 50_000, 'mixed/notes/readme.txt': 3000, 'mixed/tiny.txt': 2 }
   },
   large: { name: 'large.bin', files: { 'large.bin': 300 * MiB } },
-  merkle: { name: 'merkle.bin', files: { 'merkle.bin': 490_000_000 } }
+  merkle: { name: 'merkle.bin', files: { 'merkle.bin': 490_000_000 } },
+  multibatch: { name: 'multibatch.bin', files: { 'multibatch.bin': 1_200_000_000 } },
+  hybrid: { name: 'hybrid.bin', files: { 'hybrid.bin': 100 * 1024 }, hybrid: true }
 }
 
 const wanted = (process.argv[2] ?? 'small,folder,medium').split(',')
@@ -133,7 +139,7 @@ for (let i = 0; ; i++) {
 const results = []
 for (const name of wanted) {
   const c = CASES[name]
-  const torrent = { name: c.name, savePath: DATA, infohash_v1: randomBytes(20).toString('hex'), infohash_v2: '' }
+  const torrent = { name: c.name, savePath: DATA, infohash_v1: randomBytes(20).toString('hex'), infohash_v2: c.hybrid ? randomBytes(32).toString('hex') : '' }
   const files = Object.entries(c.files).map(([rel, size], index) => ({ index, name: rel, size, progress: 1 }))
   console.log(`\n== ${name}: ${files.length} file(s)`)
   const started = Date.now()
@@ -151,11 +157,23 @@ for (const name of wanted) {
         payments: q.payments,
         address: q.address,
         storage: q.raw.manifest_storage,
+        beacons: q.raw.beacon_addresses.length,
         waveBudget: `${q.raw.wave_budget_used}/${q.raw.wave_budget_chunks}`,
         entries: q.raw.entries.map(e => `${e.path} [${e.kind}, ${e.files} file(s), ${e.chunks} chunks, ${e.payment_mode}]`)
       }
-      const outcome = await s.completePublish(q)
-      return { prepared, outcome }
+      // A stalled publish (paid, not fully stored) is finished against the
+      // same payment — the path the app's "finish publishing" button takes.
+      // Force one with ANTTORRENT_FAULT_STALL_ONCE=1 on a debug build.
+      let stalled = null
+      let outcome
+      try {
+        outcome = await s.completePublish(q)
+      } catch (error) {
+        if (!(error instanceof s.PublishStalledError)) throw error
+        stalled = error.message
+        outcome = await s.resumePublish(error.publishId, error.costAnt)
+      }
+      return { prepared, outcome, stalled }
     },
     [torrent, files]
   )
@@ -163,6 +181,7 @@ for (const name of wanted) {
   const { entries, ...summary } = r.prepared
   console.log('  prepared:', JSON.stringify(summary))
   for (const e of entries) console.log('    entry', e)
+  if (r.stalled) console.log(`  stalled, then resumed without paying again: ${r.stalled}`)
   console.log(`  paid: ${r.outcome.costAnt.toFixed(4)} test ANT; ${seconds} s`)
   if (r.outcome.address !== r.prepared.address) throw new Error('address changed between prepare and store')
 
@@ -203,6 +222,8 @@ for (const name of wanted) {
   results.push({
     name,
     mode: r.prepared.mode,
+    beacons: r.prepared.beacons,
+    resumed: Boolean(r.stalled),
     entries: entries.length,
     chunks: r.prepared.chunks,
     quoted: r.prepared.cost,

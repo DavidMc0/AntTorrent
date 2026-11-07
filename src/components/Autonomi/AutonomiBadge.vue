@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
+import { usePublishRunner } from '@/composables'
 import { TorrentState } from '@/constants/qbit'
 import { useAutonomiStore, useDialogStore } from '@/stores'
 import { Torrent } from '@/types/vuetorrent'
@@ -13,6 +14,7 @@ const { t } = useI18n()
 const router = useRouter()
 const autonomiStore = useAutonomiStore()
 const dialogStore = useDialogStore()
+const runner = usePublishRunner()
 
 const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
 const isComplete = computed(() => props.torrent.progress >= 1)
@@ -40,6 +42,14 @@ function openDetail() {
       <template v-slot:activator="{ props: tooltipProps }">
         <v-chip v-bind="tooltipProps" size="small" variant="flat" color="autonomi" prepend-icon="mdi-earth" @click="openDetail">
           {{ t('autonomi.badge.published') }}
+        </v-chip>
+      </template>
+    </v-tooltip>
+
+    <v-tooltip v-else-if="pin.status === 'interrupted' && autonomiStore.canResume(torrent.hash)" location="top" :text="t('autonomi.badge.stalledTooltip')">
+      <template v-slot:activator="{ props: tooltipProps }">
+        <v-chip v-bind="tooltipProps" size="small" color="warning" variant="flat" prepend-icon="mdi-cloud-upload" @click="runner.resume(torrent.hash, torrent.name)">
+          {{ t('autonomi.badge.stalled') }}
         </v-chip>
       </template>
     </v-tooltip>
