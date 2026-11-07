@@ -54,13 +54,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 #
 # Since 0.6 the crate is no longer git-tagged — it is published to crates.io
 # instead (same repo, `ant-core/` in `WithAutonomi/ant-client`). The current
-# pair is ant-core 0.14.0 here and `ant-cli-v0.3.12` in the download scripts,
-# 2026-10-22/23; verified by reading `ant-core/Cargo.toml` at the
-# `ant-cli-v0.3.12` tag, which declares version 0.14.0.
-ant-core = "=0.14.0"
+# pair is ant-core 0.15.0 here and `ant-cli-v0.3.13` in the download scripts,
+# 2026-11-05; verified by reading `ant-core/Cargo.toml` at the
+# `ant-cli-v0.3.13` tag, which declares version 0.15.0.
+ant-core = "=0.15.0"
 # MUST track the evmlib version ant-core resolves transitively (via
-# `ant-protocol`), currently 0.10.x for ant-core 0.14.0 (via ant-protocol
-# 5.0.1 — unchanged since ant-core 0.10). A mismatch does not
+# `ant-protocol`), currently 0.10.x for ant-core 0.15.0 (via ant-protocol
+# 6.0.0 — unchanged since ant-core 0.10). A mismatch does not
 # fail to resolve — cargo simply builds *both* copies, and then
 # `evmlib::wallet::Wallet` and `ant_core::data::Wallet` become distinct types
 # that will not unify, producing confusing `expected X, found X` errors.

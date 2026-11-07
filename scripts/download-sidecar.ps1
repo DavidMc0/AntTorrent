@@ -11,7 +11,7 @@
 # IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
 # binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
 # They are cut on the same dates but numbered independently, and they diverged
-# after 0.2.9 — `ant-cli-v0.3.12` and ant-core 0.14.0 (crates.io; no longer git-tagged) are the same release
+# after 0.2.9 — `ant-cli-v0.3.13` and ant-core 0.15.0 (crates.io; no longer git-tagged) are the same release
 # window (2026-10-22/23). Pair them by DATE, never by assuming the numbers match.
 #
 # Usage:
@@ -36,7 +36,7 @@ $AntTarget = $CrossTarget -replace "unknown-linux-gnu", "unknown-linux-musl"
 # recorded in git rather than being whatever GitHub served that day. Resolving
 # `latest` is what let the binary (0.2.9) drift away from the `ant-core` crate
 # (0.2.8) in the first place.
-$AntPinnedTag = "ant-cli-v0.3.12"
+$AntPinnedTag = "ant-cli-v0.3.13"
 $AntTag = $env:ANT_TAG
 if (-not $AntTag) {
     $AntTag = $AntPinnedTag
