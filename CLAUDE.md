@@ -4,7 +4,7 @@ Read this file at the start of every session. It orients you; it is not the spec
 
 ## Source of truth
 
-**`docs/SPECIFICATION.md` (currently v1.2) is the single source of truth.** It
+**`docs/SPECIFICATION.md` (currently v1.3) is the single source of truth.** It
 supersedes every earlier spec — including the v0.4 `.docx`, any plan document in
 `docs/`, and anything stated in a previous conversation. Read it before making
 changes. Sections 2 (Architecture), 5 (Repository map) and 6 (Build phases) are
@@ -54,8 +54,29 @@ What that means now:
 Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, **Phases 3, 4 and 5 are
 all complete and verified** (Aug–Sep 2026). §5.0a step 7 passed on all nine
 identity-asserting criteria. **Phase 6 (live Autonomi backend) is in progress:**
-every devnet item is done; mainnet acceptance remains. `docs/PROGRESS.md` has
-the current state.
+every devnet item is done except multi-batch Merkle; mainnet acceptance
+remains. `docs/PROGRESS.md` has the current state.
+
+**The roadmap was revised in spec v1.3 (2026-11-10): read §6.0 before any
+phase brief.** In short:
+- Every publish will carry the torrent's metadata (tracker-less), and this
+  must land **before the first mainnet publish** because it changes
+  addresses.
+- A new **Phase 6.5** (publish UX, retrieval, share links) comes before
+  Phase 7.
+- Retrieved content is verified by **qBittorrent's own recheck**, not a
+  custom verifier.
+- Phase 9b builds publisher feeds only; x0x gossip is an optional
+  **Phase 9c**; the BEP 44 commands are removed.
+- Phase 7 keeps ant-ui's `daemon_request` proxy; earnings are aggregate only,
+  counted from payments received, never as a balance delta.
+- The owner confirmed all of §6.0 (R1–R11) on 2026-11-10. Treat it as settled.
+
+**Finished-phase records and superseded designs live in
+`docs/archive/SPECIFICATION-archive.md`** (moved verbatim at v1.3). Its
+`ℹ Resolved` / `⛔` blocks for §5.0a and Phases 1–5 are still binding; its
+superseded designs (EBR, signed certificates, the custom verifier, BEP 44)
+must not be built. Read it only when you need that detail.
 
 ### Phase 5 — Publish is the only door (owner decision, 2026-09-27)
 
@@ -115,12 +136,10 @@ the lifecycle is symmetric with the `RunEvent::Exit` shutdown hook. Phase 3's
 rebuilt sidecar store must **not** reintroduce a frontend-driven start — it
 consumes `get_qbit_port` / `get_qbit_credentials` and reports status only.
 
-Four decisions are blocking, listed in the BUILD STATUS table at the top of the
-spec; the two Phase 2c raised (the 18080 migration path and foreign-qBittorrent
-adoption) are resolved and struck through there. Of the four that remain, the two
-most likely to bite: **the ant daemon reports no earnings data at
-all** (§7.10), and the beacon may not share the content upload's payment batch
-(§4.4). Do not build against either assumption.
+No blocking decision is open: every row of the BUILD STATUS table at the top
+of the spec is resolved (the last ones on 2026-11-10, §6.0). Two facts from
+it still bite if forgotten: **the ant daemon reports no earnings data at
+all** (§7.10), and the beacon is quoted separately from the content (§4.4).
 
 ## The three-backend architecture — NEVER cross these boundaries
 

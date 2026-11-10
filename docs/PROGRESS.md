@@ -3,10 +3,64 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-11-07 (end of session) · branch `re-parent-vuetorrent` ·
-Phase 6 work in progress · spec **v1.2**
+**Last updated:** 2026-11-10 (plan review, docs only) · branch
+`re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
+
+**The roadmap was revised on 2026-11-10 (spec v1.3, §6.0). Read §6.0
+first.** No code changed. The 2026-11-07 list below still holds, with one
+step inserted and a new phase after it:
+
+- **New step between 2 and 3: put the torrent's metadata in every publish**
+  (§6.0 R1). It changes published addresses, so it must land before the
+  first mainnet publish. Re-run the devnet suite after it.
+- **After mainnet acceptance comes Phase 6.5**, not Phase 7: publish UX
+  (instant estimate, background prepare, real progress, quit guard), then
+  retrieval and share links.
+
+**The owner confirmed all of §6.0 (R1–R11) on 2026-11-10**, including the
+four that needed a decision:
+1. **R1** — metadata in the publish (a format change).
+2. **R7** — qBittorrent's recheck replaces the custom content verifier.
+3. **R9** — Phase 7 scope: keep the `daemon_request` proxy; earnings
+   aggregate only. This closes spec §7.7 and §7.10.
+4. **R10** — x0x gossip moves out of Phase 9b into an optional Phase 9c.
+
+**The spec was shortened the same day** (about 226 KB to 161 KB). The
+records of §5.0a and Phases 1–5, and every superseded design, moved verbatim
+to `docs/archive/SPECIFICATION-archive.md`. Their resolved blocks still
+bind. Where older notes below cite "the resolved block in §6", look there.
+
+## 2026-11-10 — plan review (docs only)
+
+The owner asked for a review of progress and an adjusted plan. Findings,
+each checked in the code:
+
+- **Retrieval has no UI and was scheduled last.** `retrieve_publish` is
+  called only by the devnet suite.
+- **A dead magnet cannot be retrieved as designed.** The manifest carries
+  the infohash (`torrent_reference` in `publish_ops.rs`) but no metadata,
+  and the retriever needs the file list and piece hashes.
+- **The Publish dialog blocks on the prepare.** `PinDetails.ts` starts the
+  quote only once a wallet is connected, and the dialog releases it on
+  close.
+- **`publish-progress` has no listener.** `publish_ops.rs` emits it;
+  nothing in `src/` subscribes.
+- **Nothing guards quitting** during a paid or stalled publish.
+- **`pinnedCount` counts removed torrents**, so the sidebar's
+  `Published (n)` can exceed the rows shown, and those records have no UI.
+- **Earnings as a balance delta would be wrong:** the rewards address is
+  the wallet that also pays for publishes.
+
+The changes are in spec §6.0 (R1–R11). Reviewed and left alone: the
+safety-wall ceremony, the cheaper-mode rule, resumable storing, and the
+backend boundaries.
+
+**Suggested, not done:** the older entries in this file could move to an
+archive in the same way the spec's did.
+
+## Where Phase 6 stood on 2026-11-07
 
 **Where Phase 6 stands (2026-11-07).** Every devnet item is done except
 multi-batch Merkle. Done this session, all verified on devnet (details in
