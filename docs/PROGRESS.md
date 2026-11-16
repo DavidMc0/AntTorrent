@@ -3,10 +3,16 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-11-10 (plan review, docs only) · branch
-`re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
+**Last updated:** 2026-11-16 (Merkle finding investigated, docs only) ·
+branch `re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
+
+**2026-11-16: the Merkle under-replication finding is explained and
+closed for the devnet** (entry below). It is a devnet artefact: ant-devnet's
+nodes never replicate. It does not block Merkle publishes on mainnet. One
+cheap check remains, at the first real Merkle publish on mainnet (below).
+The next step is now item 2, `multibatch`, then R1.
 
 **The roadmap was revised on 2026-11-10 (spec v1.3, §6.0). Read §6.0
 first.** No code changed. The 2026-11-07 list below still holds, with one
@@ -31,6 +37,66 @@ four that needed a decision:
 records of §5.0a and Phases 1–5, and every superseded design, moved verbatim
 to `docs/archive/SPECIFICATION-archive.md`. Their resolved blocks still
 bind. Where older notes below cite "the resolved block in §6", look there.
+
+## 2026-11-16 — Merkle under-replication finding: explained (no code changed)
+
+**Verdict: it is a devnet artefact, not a Merkle or resumable-finalize
+bug.** It does not block Merkle publishes on mainnet.
+
+- **Cause: ant-devnet nodes never replicate.**
+  - `ant-node` 0.24.0's `devnet.rs` builds each node's `AntProtocol`
+    without a replication engine and never calls
+    `set_fresh_write_sender`. A production node does both (`node.rs`
+    around line 170). 0.23.1's devnet is the same.
+  - So on a devnet a chunk stays on exactly the 4 peers the client stored
+    it on, the bare `CLOSE_GROUP_MAJORITY` quorum.
+- **Why the re-prepare check then fails.**
+  - Re-prepare's existence check, `quote_policy::already_stored`, needs
+    4 holders among the **7 closest responders**.
+  - With zero margin, a single holder that doesn't answer the quote
+    request, or one copy placed outside the nearest 7, tips the chunk to
+    "needs upload".
+  - The chunk still downloads from the remaining holders. That is exactly
+    the 2026-11-07 symptom: byte-identical retrieval, 2 chunks due, and
+    the same 2 chunks still due 30 minutes later, with no replication to
+    repair them.
+- **Measured on a 25-node devnet, `ant` 0.3.13 and ant-core 0.15.**
+  - Five uploads; none reproduced the shortfall:
+    - three 490 MB Merkle uploads through the CLI (121 chunks each);
+    - one wave-batch upload through the CLI (40 MB, 15 chunks);
+    - one suite `merkle` case through the app (paid 1.5234, 1253 s,
+      byte-identical, nothing due: 122/122).
+  - `ant chunk get --all-peers --peer-count 25` on every chunk: each was
+    held by exactly its 4 nearest peers.
+  - That was unchanged after 8, 44 and 68 minutes for Merkle chunks, and
+    after 21 minutes for wave-batch chunks.
+  - The node logs, with `ANT_ENABLE_LOGGING=true` (the env var takes
+    `true`, not `1`), show no replication activity at all.
+- **Ruled out.**
+  - **The switch to `finalize_upload_merkle_multi_resumable`:** it and the
+    non-resumable call both store through the same
+    `upload_merkle_from_spill`.
+  - **A rule change from 0.14:** `already_stored`,
+    `chunk_put_to_close_group` and `put_target_peers` are byte-identical
+    in 0.14.0 and 0.15.0.
+  - **The clean 2026-11-01 run on 0.14** was luck. Its devnet didn't
+    replicate either.
+- **Mainnet is different.** Live nodes do replicate. The Autonomirror
+  holder checks on 2026-11-07 and 2026-11-16 found mainnet chunks on 7–9 of
+  9 peers asked, so the check has margin there.
+- **Worst case on mainnet: cost, not loss.** If a chunk were briefly short,
+  re-publishing the same content would pay again for that chunk; the
+  publish itself stays retrievable.
+- **Remaining check, cheap: at the first real Merkle publish on mainnet**,
+  survey a sample of its chunks with `ant chunk get --all-peers
+  --peer-count 9`. Expect 7 or more holders. ant-node's fresh-offer path
+  verifies Merkle proofs ("merkle candidate closeness"), but no mainnet
+  Merkle publish of ours has been surveyed yet.
+- **Tooling:** the survey and upload scripts were throwaways in the session
+  scratchpad. The method is the `ant` CLI with `--devnet-manifest
+  %APPDATA%\ant\devnet-manifest.json --allow-loopback --evm-network local`
+  and `SECRET_KEY` from the manifest, then `chunk get --all-peers` per
+  chunk.
 
 ## 2026-11-10 — plan review (docs only)
 
@@ -72,12 +138,14 @@ the 2026-11-07 entries below):
 - **Item 4 done:** a real torrent was published through the Publish dialog.
 
 **Next, in order:**
-1. **Investigate the Merkle under-replication finding** (below) before any
-   Merkle-mode publish on mainnet. Wave-batch publishes are unaffected.
-   Small acceptance torrents pay wave-batch.
+1. ~~**Investigate the Merkle under-replication finding**~~ **Done
+   2026-11-16: a devnet artefact** (see the 2026-11-16 entry).
 2. **Run `multibatch`** (item 3): `node scripts/devnet-publish-suite.mjs
-   multibatch` on the 25-node devnet. Its 1.2 GB test file is already
-   generated in the suite data folder (anttorrent-devnet-suite/data under %TEMP%). Allow about an hour.
+   multibatch` on the 25-node devnet. Allow about an hour. Windows temp
+   cleanup has since deleted its 1.2 GB test file; the suite regenerates
+   it. Expect its "nothing due" check to be unreliable on a devnet (see the
+   2026-11-16 entry). Judge the case by the payment, the round trip and
+   the holder survey instead.
 3. **Mainnet acceptance** (item 1) with the owner's phone wallet, which is
    funded. It also needs a little ETH on Arbitrum for gas. Publish a small
    single file and a small folder, then a hybrid torrent so both beacons
