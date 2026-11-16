@@ -396,8 +396,10 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   **ant-devnet nodes never replicate** (verified 2026-11-16 in ant-node
   0.23.1 and 0.24.0): every chunk sits on exactly the 4 peers the client
   stored it on. So the suite's "nothing due" check can fail on a devnet
-  while the content retrieves fine. Do not read that as a bug on its own;
-  survey the chunk's holders with `ant chunk get --all-peers` first.
+  while the content retrieves fine, usually for a Merkle chunk stored to
+  peers just outside its 7 nearest (see PROGRESS.md, 2026-11-16). Do not
+  read that as a bug on its own; survey the chunk's holders with
+  `ant chunk get --all-peers` first.
 - **Mainnet remains the acceptance environment.** Nothing is signed off on
   devnet alone. Test artifacts are tiny (beacons 37–49 bytes, certificates a few
   hundred), so keep a small ANT balance and always keep the cost-estimate call

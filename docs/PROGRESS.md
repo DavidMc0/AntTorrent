@@ -8,11 +8,15 @@ branch `re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
 
-**2026-11-16: the Merkle under-replication finding is explained and
-closed for the devnet** (entry below). It is a devnet artefact: ant-devnet's
-nodes never replicate. It does not block Merkle publishes on mainnet. One
-cheap check remains, at the first real Merkle publish on mainnet (below).
-The next step is now item 2, `multibatch`, then R1.
+**2026-11-16: the Merkle under-replication finding is explained**, and
+`multibatch` has run (entries below).
+- **Cause:** a Merkle store can place a chunk's 4 copies on peers outside
+  its 7 nearest, and on a devnet nothing ever moves them, because
+  ant-devnet's nodes never replicate.
+- **Mainnet:** live nodes replicate, so it should self-heal there. It does
+  not block Merkle publishes on mainnet, but **check holders at the first
+  real Merkle publish on mainnet** (below).
+- **Next step:** R1 (metadata in every publish), then mainnet acceptance.
 
 **The roadmap was revised on 2026-11-10 (spec v1.3, §6.0). Read §6.0
 first.** No code changed. The 2026-11-07 list below still holds, with one
@@ -38,10 +42,54 @@ records of §5.0a and Phases 1–5, and every superseded design, moved verbatim
 to `docs/archive/SPECIFICATION-archive.md`. Their resolved blocks still
 bind. Where older notes below cite "the resolved block in §6", look there.
 
-## 2026-11-16 — Merkle under-replication finding: explained (no code changed)
+## 2026-11-16 — `multibatch` run, and the Merkle finding pinned down (no code changed)
 
-**Verdict: it is a devnet artefact, not a Merkle or resumable-finalize
-bug.** It does not block Merkle publishes on mainnet.
+**`multibatch` on the 25-node devnet** (debug build, through the app):
+- **Payment:** 1.2 GB, 291 chunks, two Merkle sub-batches (256 and 35)
+  plus the beacon: 3 payments, 3.7734 test ANT.
+- **Storing:** 291/291 stored in 3547 s (debug build). One PUT was
+  declined with "node is not within its local closest peers", and the
+  store moved on to the next peer.
+- **Round trip:** byte-identical.
+- **Re-prepare: "nothing due" failed:** 290/292 already stored, 2 due as
+  wave-batch payments, the same symptom as 2026-11-07.
+
+**What the 2 chunks showed** (`ant chunk get --all-peers --peer-count 25`,
+nearest first):
+- **`88becb5b…` (content):** held on the 7th–10th nearest peers; its 4
+  nearest held nothing.
+- **`0ea11d3d…`:** the file's 324-byte public DataMap chunk, held on the
+  13th–16th nearest peers.
+- **Two more chunks were borderline:** `0dae8d6b…` and `1f7317e5…` sat on
+  their 4 nearest. Each was counted with 3 holders in one quote round and
+  4 in the next, because one holder was slow to answer.
+
+**Mechanism (supersedes "devnet artefact" below as the whole story):**
+- **Where Merkle stores go.** A Merkle store picks its targets with a
+  fresh DHT lookup per chunk: `put_target_peers` → `find_closest_peers`,
+  `PUT_TARGET_WIDTH`. Wave-batch stores instead go to the peers that
+  answered its quote request.
+- **What goes wrong.** With about 64 stores in flight on a slow debug
+  build, a lookup can return a neighbourhood that has not narrowed down
+  yet. The peers it returns are in storage-admission range (nodes accept
+  chunks well beyond the nearest 7), so all 4 PUTs succeed. The store
+  reports success and retrieval works, but `already_stored`, which needs 4
+  holders among the 7 nearest responders, fails.
+- **Why it never self-repairs on a devnet.** Its nodes never replicate
+  (below).
+- **On mainnet it should self-repair.** A holder's fresh-replication offer
+  goes to its own close group for the key, which is the chunk's true
+  nearest peers, and the neighbour sync repeats every 10–20 minutes.
+- **Possible upstream point (not raised):** ant-core's Merkle store path
+  does not check that its target lookup converged. Worth mentioning to
+  Autonomi if the mainnet check below shows chunks off their close group.
+
+**Mainnet check at the first real Merkle publish:** survey several chunks
+with `ant chunk get --all-peers --peer-count 9`. Expect 7 or more holders,
+including the nearest ranks. If holders sit at ranks 5–9 and stay there
+after an hour, raise the point above.
+
+### Earlier the same day — first pass (devnet replication)
 
 - **Cause: ant-devnet nodes never replicate.**
   - `ant-node` 0.24.0's `devnet.rs` builds each node's `AntProtocol`
@@ -140,12 +188,9 @@ the 2026-11-07 entries below):
 **Next, in order:**
 1. ~~**Investigate the Merkle under-replication finding**~~ **Done
    2026-11-16: a devnet artefact** (see the 2026-11-16 entry).
-2. **Run `multibatch`** (item 3): `node scripts/devnet-publish-suite.mjs
-   multibatch` on the 25-node devnet. Allow about an hour. Windows temp
-   cleanup has since deleted its 1.2 GB test file; the suite regenerates
-   it. Expect its "nothing due" check to be unreliable on a devnet (see the
-   2026-11-16 entry). Judge the case by the payment, the round trip and
-   the holder survey instead.
+2. ~~**Run `multibatch`**~~ **Done 2026-11-16:** two Merkle batches paid,
+   all 291 chunks stored and retrieved byte-identical. "Nothing due" failed
+   on 2 chunks, both explained (see the 2026-11-16 entry).
 3. **Mainnet acceptance** (item 1) with the owner's phone wallet, which is
    funded. It also needs a little ETH on Arbitrum for gas. Publish a small
    single file and a small folder, then a hybrid torrent so both beacons
