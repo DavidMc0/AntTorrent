@@ -54,7 +54,7 @@ What that means now:
 Phases 1, 1.5, 2a, 2b, 2c, the §5.0a re-parenting, **Phases 3, 4 and 5 are
 all complete and verified** (Aug–Sep 2026). §5.0a step 7 passed on all nine
 identity-asserting criteria. **Phase 6 (live Autonomi backend) is in progress:**
-every devnet item is done except multi-batch Merkle; mainnet acceptance
+every devnet item is done, including multi-batch Merkle (2026-11-16); mainnet acceptance
 remains. `docs/PROGRESS.md` has the current state.
 
 **The roadmap was revised in spec v1.3 (2026-11-10): read §6.0 before any
