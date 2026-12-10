@@ -28,7 +28,7 @@ features are additive and optional.
 **The §5.0a re-parenting is DONE.** This tree is now **VueTorrent v2.9.0**
 (Vite + Vue 3 + **Vuetify 3**) with ant-ui's `src-tauri/` on top. It was done
 in place, so the Phase 1–2c history, `origin` and the branch structure all
-survive; the migration lives on `re-parent-vuetorrent`. There is no Nuxt and
+survive. All of it is on `main` since 2026-12-10; ant-ui is `upstream/main`. There is no Nuxt and
 no Tailwind here any more — do not reintroduce either.
 
 What that means now:

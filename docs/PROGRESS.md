@@ -4,7 +4,7 @@ Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
 **Last updated:** 2026-12-10 (download scripts fixed, ant-core 0.17.0) ·
-branch `re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
+branch `main` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
 
@@ -28,8 +28,14 @@ To do before the repo is public:
 - Untrack `.claude/settings.json` (local paths), and review these docs for
   anything personal.
 - Run a proper secret scan over the whole history.
-- Owner to decide: the Gmail address on the commits (changing it rewrites
-  history), and which branch becomes the default (`main` is still ant-ui's).
+- ~~Commit email and default branch~~ **Done 2026-12-10 (owner's decision).**
+  Our 39 commits were rewritten to a GitHub no-reply address, so commit IDs
+  noted before that date no longer match. `main` is now AntTorrent; ant-ui's
+  code is at `upstream/main`.
+- Use a fresh GitHub repo, or have GitHub purge the old one: a force-push does
+  not remove the old commits from GitHub.
+- The weekly scheduled workflows (`translations.yml`, `codeql-analysis.yml`)
+  run from the default branch, so they became active with this change.
 - Fix the config-folder bug above, so a new user can run the app.
 
 **2026-11-16: the Merkle under-replication finding is explained**, and
@@ -1143,7 +1149,6 @@ Note there is also a separately installed `antd.exe` under
 - `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.
 - Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.
 - `.env.development` still points the Vite dev proxy at qBittorrent port 8080. Harmless now that the adapter bypasses the proxy, but misleading.
-- `main` is still upstream ant-ui's `a3061f1`; all work is on `re-parent-vuetorrent`.
 - **qBittorrent 5.2.3 is out** (2026-07-06); we are pinned to `release-5.2.2`
   in `scripts/download-sidecar-qbittorrent.ps1`. **Deliberately not bumped
   yet.** It is a patch release on the same minor, so the Web API contract is
