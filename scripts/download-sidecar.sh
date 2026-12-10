@@ -1,9 +1,16 @@
 #!/bin/bash
-# Download a prebuilt ant daemon sidecar from the WithAutonomi/ant-client
-# GitHub releases and place it where Tauri expects it. Mirrors the
-# `download ant daemon sidecar` step in .github/workflows/release.yml so
-# that building from source works without cloning ant-client too.
+# Download a prebuilt ant daemon sidecar from downloads.autonomi.com and place
+# it where Tauri expects it, so that building from source works without cloning
+# ant-client too.
 #
+# Autonomi's GitHub organisation is suspended, so its release URLs return 404.
+# Source and tags are at gitlab.com/autonomi/ant-client; the binaries are only
+# on downloads.autonomi.com.
+#
+# Every archive is checked against a SHA-256 before it is extracted. For the
+# pinned version the hashes are in scripts/ant-cli.sha256, in git, so a file
+# swapped on the server is refused. An ANT_TAG override is checked against that
+# release's own SHA256SUMS.txt, which only proves the download is intact.
 #
 # The version is PINNED, and must stay in lockstep with the `ant-core` tag in
 # src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
@@ -11,13 +18,13 @@
 #
 # IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
 # binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
-# They are cut on the same dates but numbered independently, and they diverged
-# after 0.2.9 — `ant-cli-v0.3.13` and ant-core 0.15.0 (crates.io; no longer git-tagged) are the same release
-# window (2026-10-22/23). Pair them by DATE, never by assuming the numbers match.
+# They are cut from the same commit but numbered independently: the current pair
+# is `ant-cli-v0.5.0` and ant-core 0.17.0 (2026-12-04). Never assume the numbers
+# match.
 #
 # Usage:
 #   scripts/download-sidecar.sh                  # pinned release
-#   ANT_TAG=ant-cli-v0.1.2 scripts/download-sidecar.sh
+#   ANT_TAG=ant-cli-v0.4.0 scripts/download-sidecar.sh
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -45,9 +52,9 @@ ANT_TARGET="${CROSS_TARGET/unknown-linux-gnu/unknown-linux-musl}"
 
 # Pinned release. ANT_TAG overrides it for deliberate version bumps; changing
 # the pin here is the supported way to move, so the bundled binary's version is
-# recorded in git rather than being whatever GitHub served that day. Resolving
+# recorded in git rather than being whatever the server offered that day. Resolving
 # `latest` is what let the binary drift away from the `ant-core` crate.
-ANT_PINNED_TAG="ant-cli-v0.3.13"
+ANT_PINNED_TAG="ant-cli-v0.5.0"
 ANT_TAG="${ANT_TAG:-$ANT_PINNED_TAG}"
 echo "Using ant-client $ANT_TAG"
 ANT_VERSION="${ANT_TAG#ant-cli-v}"
@@ -62,9 +69,33 @@ ASSET="ant-${ANT_VERSION}-${ANT_TARGET}.${EXT}"
 TMPDIR="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR"' EXIT
 
-URL="https://github.com/WithAutonomi/ant-client/releases/download/${ANT_TAG}/${ASSET}"
+BASE_URL="https://downloads.autonomi.com/ant-cli/${ANT_VERSION}"
+URL="$BASE_URL/$ASSET"
 echo "Downloading $ASSET from $ANT_TAG"
 curl -fsSL -o "$TMPDIR/$ASSET" "$URL"
+
+if [ "$ANT_TAG" = "$ANT_PINNED_TAG" ]; then
+    SUMS="$SCRIPT_DIR/ant-cli.sha256"
+else
+    SUMS="$TMPDIR/SHA256SUMS.txt"
+    curl -fsSL -o "$SUMS" "$BASE_URL/SHA256SUMS.txt"
+fi
+EXPECTED=$(tr -d '\r' < "$SUMS" | awk -v f="$ASSET" '$2 == f { print $1; exit }')
+if [ -z "$EXPECTED" ]; then
+    echo "error: no SHA-256 for $ASSET in $SUMS; update it together with the version pin" >&2
+    exit 1
+fi
+# macOS ships shasum, not sha256sum.
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL=$(sha256sum < "$TMPDIR/$ASSET" | awk '{print $1}')
+else
+    ACTUAL=$(shasum -a 256 < "$TMPDIR/$ASSET" | awk '{print $1}')
+fi
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "error: SHA-256 mismatch for $ASSET: expected $EXPECTED, got $ACTUAL; nothing was installed" >&2
+    exit 1
+fi
+echo "SHA-256 verified"
 
 if [ "$EXT" = "tar.gz" ]; then
     tar -xzf "$TMPDIR/$ASSET" -C "$TMPDIR"

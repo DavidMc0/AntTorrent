@@ -1,8 +1,15 @@
-﻿# Download a prebuilt ant daemon sidecar from the WithAutonomi/ant-client
-# GitHub releases and place it where Tauri expects it. Mirrors the
-# `download ant daemon sidecar` step in .github/workflows/release.yml so
-# that building from source works without cloning ant-client too.
+﻿# Download a prebuilt ant daemon sidecar from downloads.autonomi.com and place
+# it where Tauri expects it, so that building from source works without cloning
+# ant-client too.
 #
+# Autonomi's GitHub organisation is suspended, so its release URLs return 404.
+# Source and tags are at gitlab.com/autonomi/ant-client; the binaries are only
+# on downloads.autonomi.com.
+#
+# Every archive is checked against a SHA-256 before it is extracted. For the
+# pinned version the hashes are in scripts/ant-cli.sha256, in git, so a file
+# swapped on the server is refused. An ANT_TAG override is checked against that
+# release's own SHA256SUMS.txt, which only proves the download is intact.
 #
 # The version is PINNED, and must stay in lockstep with the `ant-core` tag in
 # src-tauri/Cargo.toml — the daemon binary and the SDK crate are two halves of
@@ -10,13 +17,13 @@
 #
 # IMPORTANT: the two version numbers are NOT the same. Release artifacts (this
 # binary) are tagged `ant-cli-vX.Y.Z`; the crate is tagged `ant-core-vX.Y.Z`.
-# They are cut on the same dates but numbered independently, and they diverged
-# after 0.2.9 — `ant-cli-v0.3.13` and ant-core 0.15.0 (crates.io; no longer git-tagged) are the same release
-# window (2026-10-22/23). Pair them by DATE, never by assuming the numbers match.
+# They are cut from the same commit but numbered independently: the current pair
+# is `ant-cli-v0.5.0` and ant-core 0.17.0 (2026-12-04). Never assume the numbers
+# match.
 #
 # Usage:
 #   .\scripts\download-sidecar.ps1                   # pinned release
-#   $env:ANT_TAG = "ant-cli-v0.1.2"; .\scripts\download-sidecar.ps1
+#   $env:ANT_TAG = "ant-cli-v0.4.0"; .\scripts\download-sidecar.ps1
 $ErrorActionPreference = "Stop"
 
 $GuiDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -33,10 +40,10 @@ $AntTarget = $CrossTarget -replace "unknown-linux-gnu", "unknown-linux-musl"
 
 # Pinned release. ANT_TAG overrides it for deliberate version bumps; changing
 # the pin here is the supported way to move, so the bundled binary's version is
-# recorded in git rather than being whatever GitHub served that day. Resolving
+# recorded in git rather than being whatever the server offered that day. Resolving
 # `latest` is what let the binary (0.2.9) drift away from the `ant-core` crate
 # (0.2.8) in the first place.
-$AntPinnedTag = "ant-cli-v0.3.13"
+$AntPinnedTag = "ant-cli-v0.5.0"
 $AntTag = $env:ANT_TAG
 if (-not $AntTag) {
     $AntTag = $AntPinnedTag
@@ -50,10 +57,31 @@ $Asset = "ant-${AntVersion}-${AntTarget}.${Ext}"
 
 $TmpDir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid())) -Force
 try {
-    $Url = "https://github.com/WithAutonomi/ant-client/releases/download/${AntTag}/${Asset}"
+    $BaseUrl = "https://downloads.autonomi.com/ant-cli/${AntVersion}"
+    $Url = "$BaseUrl/$Asset"
     Write-Host "Downloading $Asset from $AntTag"
     $AssetPath = Join-Path $TmpDir $Asset
     Invoke-WebRequest -Uri $Url -OutFile $AssetPath -UseBasicParsing
+
+    if ($AntTag -eq $AntPinnedTag) {
+        $SumsPath = Join-Path $GuiDir "scripts\ant-cli.sha256"
+    } else {
+        $SumsPath = Join-Path $TmpDir "SHA256SUMS.txt"
+        Invoke-WebRequest -Uri "$BaseUrl/SHA256SUMS.txt" -OutFile $SumsPath -UseBasicParsing
+    }
+    $Expected = Get-Content $SumsPath |
+        ForEach-Object { , ($_ -split '\s+') } |
+        Where-Object { $_.Count -ge 2 -and $_[1] -eq $Asset } |
+        ForEach-Object { $_[0] } |
+        Select-Object -First 1
+    if (-not $Expected) {
+        throw "No SHA-256 for $Asset in $SumsPath. Update it together with the version pin."
+    }
+    $Actual = (Get-FileHash -Algorithm SHA256 $AssetPath).Hash
+    if ($Actual -ne $Expected) {
+        throw "SHA-256 mismatch for ${Asset}: expected $Expected, got $Actual. Nothing was installed."
+    }
+    Write-Host "SHA-256 verified"
 
     if ($Ext -eq "zip") {
         Expand-Archive -Path $AssetPath -DestinationPath $TmpDir -Force

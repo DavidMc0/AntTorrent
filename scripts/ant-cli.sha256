@@ -1,0 +1,9 @@
+# SHA-256 of the pinned ant-cli release archives, read by download-sidecar.ps1
+# and download-sidecar.sh. Copied from
+# https://downloads.autonomi.com/ant-cli/0.5.0/SHA256SUMS.txt on 2026-12-10.
+# Replace these lines together with the version pin in both scripts.
+03fb414fca70190134a00f6119d4b3accd08d62d0fe880065b34f1fd4155a837  ant-0.5.0-aarch64-apple-darwin.tar.gz
+f38eba454a79ad9ff6d42a87a9cac688a7f980b62a057d53f2eb8cc20b86eb07  ant-0.5.0-aarch64-unknown-linux-musl.tar.gz
+26e14615bf17df1a27d7cb30667e192fe1c9a492de1ae6f93ea96ce4a4c1df26  ant-0.5.0-x86_64-apple-darwin.tar.gz
+11f23fa2cbe91bc92ba05f3cc1a048c10bc2881baf533953255a4130e5438a28  ant-0.5.0-x86_64-pc-windows-msvc.zip
+228061e0a58719b10e3587c5ccfd4be8c0fbe3da03979f9a21d94f1bd605a082  ant-0.5.0-x86_64-unknown-linux-musl.tar.gz

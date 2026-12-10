@@ -167,7 +167,7 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 | Bundled name | Binary | Required? | Wired? |
 |---|---|---|---|
 | `qbittorrent` | qBittorrent 5.2.2, **libtorrent 2.0 build** | Core | Yes (Phase 2b) |
-| `ant` | ant daemon 0.3.13 | Core | Yes (pre-existing) |
+| `ant` | ant daemon 0.5.0 | Core | Yes (pre-existing) |
 | `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
 | — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
 
@@ -182,15 +182,28 @@ earning). Do not "fix" that asymmetry.
 **Sidecar versions are pinned, and the daemon and crate are numbered
 independently.** The daemon binary comes from `ant-cli-vX.Y.Z` releases; the
 `ant-core` crate is numbered separately (they diverged after 0.2.9). The current
-pair is **`ant-cli-v0.3.13` (binary) with `ant-core` 0.15.0 (crate)**,
-2026-11-05 (bumped 2026-11-07 from 0.3.12 / 0.14.0). Pair them by release date, never by assuming the numbers match.
-Bump the script pin and the `Cargo.toml` version together, or neither.
+pair is **`ant-cli-v0.5.0` (binary) with `ant-core` 0.17.0 (crate)**,
+2026-12-04 (bumped 2026-12-10 from 0.3.13 / 0.15.0). Never assume the numbers
+match. Bump the script pin, `scripts/ant-cli.sha256` and the `Cargo.toml`
+version together, or none of them.
 
-**ant-core is on crates.io, not git tags, since 0.6.** The last `ant-core-v*`
-git tag is 0.5.1; later releases are published to crates.io only (same repo,
-`ant-core/` in `WithAutonomi/ant-client`). Checking only the git tags is how
-this project fell five minor versions behind unnoticed. To find the current
-pair: the latest `ant-cli-v*` tag, then `ant-core/Cargo.toml` at that tag.
+**Autonomi's GitHub organisation is suspended; its URLs return 404.** Source and
+tags are at `gitlab.com/autonomi`, crates on crates.io, and the `ant` binaries
+only at `downloads.autonomi.com/ant-cli/<version>/`. The download scripts check
+every archive against a SHA-256. To find the current pair: the latest
+`ant-cli-v*` tag on GitLab, then `ant-core/Cargo.toml` at that tag. Upstream's
+security fixes are often lockfile-only: read the ant-client CHANGELOG's
+"Security" entries and `cargo update` those crates here too.
+
+**`ant-core` needs the `raw-chunks` feature.** Since 0.16 it gates
+`prepare_chunk_payment` and `chunk_put_with_proof`, which store our manifest and
+beacons. Upstream describes it as for testing and debugging only, so confirm
+they will keep supporting it before the first mainnet publish.
+
+**Release builds of `ant` have no `ant chunk` command since 0.4.0.** For holder
+surveys and beacon reads, use the 0.3.13 binary from
+downloads.autonomi.com. Keep it outside `src-tauri/binaries/`: `ANT_TAG` would
+install it over the bundled sidecar.
 
 **The daemon release's `bootstrap_peers.toml` changed format at 0.3.8**
 (`peers = ["ip:port"]` → `quic = ["/ip4/…/quic"]`). `autonomi_ops.rs` parses it
@@ -227,7 +240,7 @@ signal looked correct. All three download scripts now stamp install time onto
 the binary after copying — do not remove that.
 
 **`evmlib` must track whatever `ant-core` resolves transitively** (0.10.x for
-ant-core 0.15.0, via ant-protocol 6.0.0 — unchanged since ant-core 0.10). A skew does not fail to resolve — cargo builds both copies and
+ant-core 0.17.0, via ant-protocol 6.0.0 — unchanged since ant-core 0.10). A skew does not fail to resolve — cargo builds both copies and
 the types stop unifying, giving `expected Wallet, found Wallet`. Re-check on
 every ant-core bump.
 
@@ -337,8 +350,8 @@ with a mandatory backup (owner decision, 2026-11-01).
 
 ## Documentation lookups
 
-Autonomi **2.0 is canonical**. The only sources of truth are the WithAutonomi
-GitHub org and docs.autonomi.com. Ignore `maidsafe/autonomi`, Safe Network-era
+Autonomi **2.0 is canonical**. The only sources of truth are
+gitlab.com/autonomi and docs.autonomi.com. Ignore `maidsafe/autonomi`, Safe Network-era
 material, `antctl`, `sn_*` crates, and CRDT registers, even when search results
 or prior knowledge suggest them.
 
@@ -357,8 +370,9 @@ Autonomi SDK, Vue 3, Vuetify 3, WalletConnect AppKit (reown-com/appkit).
 ## Canonical repositories
 
 - **Target base repo:** https://github.com/VueTorrent/VueTorrent
-- **Rust backend + wallet source:** https://github.com/WithAutonomi/ant-ui
-- **ant daemon binaries:** https://github.com/WithAutonomi/ant-client/releases
+- **Rust backend + wallet source:** https://gitlab.com/autonomi/ant-ui
+- **ant daemon binaries:** https://downloads.autonomi.com/ant-cli/manifest.json
+  (source: https://gitlab.com/autonomi/ant-client)
 - **x0x binaries:** https://github.com/saorsa-labs/x0x/releases
 - **qBittorrent binaries:** https://github.com/qbittorrent/qBittorrent/releases
   (pin a version — never `latest`)
@@ -378,7 +392,7 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   `src/autonomi/wallet-config.ts`.
   **Run it with `.\scripts\devnet.ps1 start|status|stop`.** It launches
   `ant-devnet` (installed with `cargo install ant-node --version =0.24.0 --bin
-  ant-devnet --locked`; ant-node 0.24.0 is what ant-core 0.15 depends on — bump
+  ant-devnet --locked`; ant-node 0.24.0 is what ant-core 0.17 depends on — bump
   them together) with Anvil from `%USERPROFILE%\.foundry\bin` (Foundry
   v1.8.3). ant-sdk's `ant dev start` is only a Python wrapper around the same
   binary plus an SDK gateway we do not need.
@@ -399,7 +413,7 @@ alpha testnet with the absence of any free option. See §9.2 of the spec.)
   while the content retrieves fine, usually for a Merkle chunk stored to
   peers just outside its 7 nearest (see PROGRESS.md, 2026-11-16). Do not
   read that as a bug on its own; survey the chunk's holders with
-  `ant chunk get --all-peers` first.
+  `ant chunk get --all-peers` (the 0.3.13 binary) first.
 - **Mainnet remains the acceptance environment.** Nothing is signed off on
   devnet alone. Test artifacts are tiny (beacons 37–49 bytes, certificates a few
   hundred), so keep a small ANT balance and always keep the cost-estimate call

@@ -52,14 +52,19 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # and diverged after 0.2.9. Pair them by RELEASE DATE, never by assuming the
 # numbers match.
 #
-# Since 0.6 the crate is no longer git-tagged — it is published to crates.io
-# instead (same repo, `ant-core/` in `WithAutonomi/ant-client`). The current
-# pair is ant-core 0.15.0 here and `ant-cli-v0.3.13` in the download scripts,
-# 2026-11-05; verified by reading `ant-core/Cargo.toml` at the
-# `ant-cli-v0.3.13` tag, which declares version 0.15.0.
-ant-core = "=0.15.0"
+# The crate is published to crates.io. The current pair is ant-core 0.17.0 here
+# and `ant-cli-v0.5.0` in the download scripts, 2026-12-04; verified by reading
+# `ant-core/Cargo.toml` at the `ant-cli-v0.5.0` tag on
+# gitlab.com/autonomi/ant-client, which declares version 0.17.0.
+#
+# `raw-chunks` is REQUIRED. Since 0.16 the calls that store caller-chosen bytes
+# as one unencrypted chunk (`prepare_chunk_payment`, `chunk_put_with_proof`) are
+# behind it, and the manifest and the beacons are such chunks (spec §4.1, §4.3).
+# Upstream describes the feature as for testing and debugging, so it could be
+# withdrawn: see docs/PROGRESS.md, 2026-12-10.
+ant-core = { version = "=0.17.0", features = ["raw-chunks"] }
 # MUST track the evmlib version ant-core resolves transitively (via
-# `ant-protocol`), currently 0.10.x for ant-core 0.15.0 (via ant-protocol
+# `ant-protocol`), currently 0.10.x for ant-core 0.17.0 (via ant-protocol
 # 6.0.0 — unchanged since ant-core 0.10). A mismatch does not
 # fail to resolve — cargo simply builds *both* copies, and then
 # `evmlib::wallet::Wallet` and `ant_core::data::Wallet` become distinct types

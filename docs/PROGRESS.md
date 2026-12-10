@@ -3,10 +3,34 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-11-16 (Merkle finding investigated, docs only) ·
+**Last updated:** 2026-12-10 (download scripts fixed, ant-core 0.17.0) ·
 branch `re-parent-vuetorrent` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
+
+**2026-12-10: on ant-core 0.17.0 / ant-cli 0.5.0, devnet suite re-run** (entry
+below). Before R1 and mainnet acceptance, two things need attention:
+1. **Ask Autonomi about `raw-chunks`.** Our manifest and beacons now depend on
+   a feature they describe as for testing and debugging.
+2. **Move AntTorrent out of ant-ui's config folder.** On the dev PC the app
+   currently cannot log in to its own qBittorrent because of it.
+
+**Owner's goal (2026-12-10): get the repo ready to be public**, then show it to
+the author of [Pikatto](https://github.com/Dry-Leaf/pikatto), a web catalogue of
+torrents stored on Autonomi that also uses `.ant` manifests with infohashes.
+Compare manifest formats with them **before R1 fixes ours**: Pikatto expects one
+address that streams a single v1 file, which our bundled publishes are not.
+
+To do before the repo is public:
+- Replace VueTorrent's README, page title, web manifest, `FUNDING.yml` and
+  `CODEOWNERS`, keeping its copyright notices and `LICENSE`.
+- Remove or adapt VueTorrent's GitHub workflows.
+- Untrack `.claude/settings.json` (local paths), and review these docs for
+  anything personal.
+- Run a proper secret scan over the whole history.
+- Owner to decide: the Gmail address on the commits (changing it rewrites
+  history), and which branch becomes the default (`main` is still ant-ui's).
+- Fix the config-folder bug above, so a new user can run the app.
 
 **2026-11-16: the Merkle under-replication finding is explained**, and
 `multibatch` has run (entries below).
@@ -41,6 +65,52 @@ four that needed a decision:
 records of §5.0a and Phases 1–5, and every superseded design, moved verbatim
 to `docs/archive/SPECIFICATION-archive.md`. Their resolved blocks still
 bind. Where older notes below cite "the resolved block in §6", look there.
+
+## 2026-12-10 — download scripts fixed; ant-core 0.17.0 / ant-cli 0.5.0
+
+- **Why:** Autonomi's GitHub organisation is suspended, so
+  `download-sidecar.ps1` and `.sh` got a 404. Binaries are now on
+  `downloads.autonomi.com`, source on `gitlab.com/autonomi`.
+- **Scripts:** both use the new host and check a SHA-256 before extracting.
+  The pinned version's hashes are in `scripts/ant-cli.sha256`; an `ANT_TAG`
+  override uses that release's own `SHA256SUMS.txt`. Tested on Windows (the
+  `.sh` in Git Bash): pinned, override, and a wrong hash, which both refuse.
+  The `.sh` has not been run on Linux or macOS.
+- **Bump:** ant-core 0.15.0 → 0.17.0 and ant-cli 0.3.13 → 0.5.0. ant-node
+  0.24.0, ant-protocol 6.0.0 and evmlib 0.10.0 are unchanged. No Rust source
+  changes, but ant-core now needs `features = ["raw-chunks"]`.
+- **Lockfile:** `url` 2.5.9, `form_urlencoded` 1.2.3, `quinn-udp` 0.5.16 and
+  0.6.3, for RUSTSEC-2026-0592 and -0538. The crate bump does not bring these.
+- **Checks:** `cargo check` clean, `cargo test --lib` 24/24, `vue-tsc` clean,
+  `npm test` 68/68.
+- **Devnet, 10 nodes:** small, hybrid, folder, medium, mixed and large all
+  byte-identical, nothing due, every cost the same as on 0.15.
+- **Devnet, 25 nodes:** `merkle` paid 1.5234 (as before) and was
+  byte-identical, but **"nothing due" failed on 3 of 122 chunks**, and it took
+  1705 s (1253 s in an earlier run).
+  - **Cause confirmed:** 3 chunks have their 4 copies outside the 7 nearest
+    nodes (ranks 7–13): the 2026-11-16 mechanism. The other chunks are all
+    well placed.
+  - **Easier survey:** node folders are named by peer ID and hold each chunk
+    as a file named by its address, so listing
+    `%LOCALAPPDATA%\anttorrent-devnet\*\nodes\*\chunks` before `stop` gives
+    every holder without the CLI.
+  - `multibatch` was not re-run.
+- **Found: AntTorrent and the official Autonomi app share
+  `%APPDATA%\autonomi\ant-gui`. NOT FIXED.**
+  - **Symptom:** "qbittorrent started but its WebUI did not become
+    responsive", though qBittorrent is listening on 18080.
+  - **Cause:** `qbit_webui_password` is missing from `config.toml`, while the
+    ini still holds its hash, so our login can never succeed. The official app
+    (0.9.9 on the dev PC) writes the same file; saving it from a struct
+    without our fields drops them. Inferred, not caught in the act.
+  - **Fix needed:** our own config folder, with a migration of the existing
+    profile, and a new password whenever the config has none.
+- **Licence (§9.7):** ant-ui gained MIT / Apache-2.0 files on 2026-08-07. That
+  is after our fork point, and its README still says GPL-3.0; all three are
+  GPL-3.0 compatible. Get a one-line confirmation from Autonomi.
+- **Also stale:** `updater_channel.rs` still points at ant-ui's GitHub
+  releases. Fix before any distributed build.
 
 ## 2026-11-16 — `multibatch` run, and the Merkle finding pinned down (no code changed)
 
