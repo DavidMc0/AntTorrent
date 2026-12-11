@@ -80,7 +80,7 @@ const goHome = () => {
     <v-app-bar-nav-icon @click="toggleDrawer" />
     <v-app-bar-title class="title">
       <div class="title-wrapper cursor-pointer" @click="goHome">
-        <span v-if="$vuetify.display.smAndUp" class="text-accent">Vue</span>
+        <span v-if="$vuetify.display.smAndUp" class="text-accent">Ant</span>
         <span v-if="$vuetify.display.smAndUp">Torrent</span>
       </div>
 

@@ -3,7 +3,7 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-12-10 (download scripts fixed, ant-core 0.17.0) ·
+**Last updated:** 2026-12-11 (new repo set up for going public) ·
 branch `main` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
@@ -21,22 +21,18 @@ torrents stored on Autonomi that also uses `.ant` manifests with infohashes.
 Compare manifest formats with them **before R1 fixes ours**: Pikatto expects one
 address that streams a single v1 file, which our bundled publishes are not.
 
-To do before the repo is public:
-- Replace VueTorrent's README, page title, web manifest, `FUNDING.yml` and
-  `CODEOWNERS`, keeping its copyright notices and `LICENSE`.
-- Remove or adapt VueTorrent's GitHub workflows.
-- Untrack `.claude/settings.json` (local paths), and review these docs for
-  anything personal.
-- Run a proper secret scan over the whole history.
-- ~~Commit email and default branch~~ **Done 2026-12-10 (owner's decision).**
-  Our 39 commits were rewritten to a GitHub no-reply address, so commit IDs
-  noted before that date no longer match. `main` is now AntTorrent; ant-ui's
-  code is at `upstream/main`.
-- Use a fresh GitHub repo, or have GitHub purge the old one: a force-push does
-  not remove the old commits from GitHub.
-- The weekly scheduled workflows (`translations.yml`, `codeql-analysis.yml`)
-  run from the default branch, so they became active with this change.
+**Set up on 2026-12-11 in a new private GitHub repo**, with rewritten history
+(GitHub no-reply address, no `.claude/settings.json`). Commit IDs from before
+then no longer match. `main` is AntTorrent; ant-ui's code is `upstream/main`.
+VueTorrent's README, branding, templates and workflows are replaced.
+
+Left to do before it is made public:
 - Fix the config-folder bug above, so a new user can run the app.
+- AntTorrent needs its own logo: the app icon is still Autonomi's, and the
+  favicon and web icons in `public/` are still VueTorrent's.
+- Run a dedicated secret scanner over the whole history. A pattern search of
+  our own commits on 2026-12-10 found nothing.
+- The version check in Settings (`services/Github.ts`) still asks VueTorrent.
 
 **2026-11-16: the Merkle under-replication finding is explained**, and
 `multibatch` has run (entries below).
@@ -1140,11 +1136,6 @@ Note there is also a separately installed `antd.exe` under
 - **node2 was not running on 2026-09-27** (no `ant-node` process; the daemon
   was also down). Most likely a machine restart. Not restarted — it would
   re-take the build lock mid-phase. Restart it deliberately when wanted.
-
-- The app bar still reads **"VueTorrent"** and `document.title` is set to
-  `VueTorrent` in `App.vue` — the §5.0a re-identification covered the Tauri
-  window title, not the in-page branding. Cosmetic, but it fails the "this is
-  AntTorrent" test.
 
 - `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.
 - Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.

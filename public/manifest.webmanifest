@@ -1,6 +1,6 @@
 {
-  "name": "VueTorrent",
-  "short_name": "VueTorrent",
+  "name": "AntTorrent",
+  "short_name": "AntTorrent",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#000",

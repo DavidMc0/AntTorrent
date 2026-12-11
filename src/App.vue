@@ -105,7 +105,7 @@ watchEffect(() => {
         '[' +
         `D: ${formatSpeed(serverState.value?.dl_info_speed ?? 0, useBitSpeed.value)}, ` +
         `U: ${formatSpeed(serverState.value?.up_info_speed ?? 0, useBitSpeed.value)}` +
-        '] VueTorrent'
+        '] AntTorrent'
       break
     case TitleOptions.FIRST_TORRENT_STATUS:
       const torrent = torrents.value.at(0)
@@ -115,9 +115,9 @@ watchEffect(() => {
           `D: ${formatSpeed(torrent.dlspeed, useBitSpeed.value)}, ` +
           `U: ${formatSpeed(torrent.upspeed, useBitSpeed.value)}, ` +
           `${formatPercent(torrent.progress)}` +
-          '] VueTorrent'
+          '] AntTorrent'
       } else {
-        document.title = '[N/A] VueTorrent'
+        document.title = '[N/A] AntTorrent'
       }
       break
     case TitleOptions.CUSTOM:
@@ -125,7 +125,7 @@ watchEffect(() => {
       break
     case TitleOptions.DEFAULT:
     default:
-      document.title = 'VueTorrent'
+      document.title = 'AntTorrent'
       break
   }
 })

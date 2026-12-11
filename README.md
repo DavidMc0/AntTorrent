@@ -1,129 +1,80 @@
-# VueTorrent
+# AntTorrent
 
-The sleekest looking WebUI for qBittorrent made with Vue.js!
+A desktop BitTorrent client that can also publish torrents to the
+[Autonomi](https://autonomi.com) network, so the files stay available after the
+last seeder leaves.
 
-[![Discord](https://img.shields.io/discord/1170618192956243998?logo=discord)](https://discord.gg/KDQP7fR467)
+![AntTorrent's dashboard, showing sample data](docs/images/dashboard.png)
 
-![VueTorrent](https://cdn.jsdelivr.net/gh/VueTorrent/VueTorrent@master/VueTorrent-logo.png)
+> [!WARNING]
+> **AntTorrent is in early development and has no release yet.** Publishing has
+> been tested on a local test network, not on the live Autonomi network, and
+> there is no way to download a publish from inside the app yet.
 
-![Vue](https://img.shields.io/badge/Vue-%5E3.4.26-brightgreen) ![Vuetify](https://img.shields.io/badge/Vuetify-%5E3.6.4-brightgreen)
-![qBittorrent](https://img.shields.io/badge/qBittorrent-4.4%2B-brightgreen)
+## How it works
 
-![stars](https://img.shields.io/github/stars/VueTorrent/VueTorrent) ![Forks](https://img.shields.io/github/forks/VueTorrent/VueTorrent)
-![Issues](https://img.shields.io/github/issues/VueTorrent/VueTorrent) ![Closed](https://img.shields.io/github/issues-closed/VueTorrent/VueTorrent)
-![Closed PR](https://img.shields.io/github/issues-pr-closed/VueTorrent/VueTorrent) ![Version](https://img.shields.io/github/v/release/VueTorrent/vuetorrent)
-![Test Status](https://img.shields.io/github/actions/workflow/status/VueTorrent/vuetorrent/test.yml)
-![Downloads](https://img.shields.io/github/downloads/VueTorrent/VueTorrent/total)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor_Covenant-2.1-4baaaa.svg)](.github/CODE_OF_CONDUCT.md)
+AntTorrent is a normal torrent client first: qBittorrent does the downloading
+and seeding behind the scenes. For any completed torrent, you can also choose
+**Publish to Autonomi**:
 
-## Screenshots
+1. The app works out the cost and shows it before you commit.
+2. You confirm that you have the right to publish the content, and pay from your
+   own wallet through WalletConnect. AntTorrent never sees your keys.
+3. The files are stored on Autonomi with an `.ant` manifest that carries the
+   torrent's infohash.
 
-- Desktop
+**Publishing is public and can't be undone.** Autonomi has no server, so nobody
+can take a publish down. Only publish content you have the right to share.
 
-<p>
-  <img src="readme_assets/screenshot-desktop.png" width="800" alt="Screenshot Desktop (Light Mode)" />
-</p>
+## Status
 
-- Desktop Dark Mode
+| Feature | State |
+|---|---|
+| Torrent client on Windows | Working |
+| Publishing to Autonomi | Working on a local test network; live network next |
+| Downloading a publish, and share links | Planned next |
+| Running an Autonomi node from the app | Planned |
+| Finding publishes from people you follow | Planned |
+| Linux and macOS | Planned, in that order |
 
-<p>
-  <img src="readme_assets/screenshot-desktop-dark-mode.png" width="800" alt="Screenshot Desktop (Dark Mode)" />
-</p>
+[docs/PROGRESS.md](docs/PROGRESS.md) has the detail, and
+[docs/SPECIFICATION.md](docs/SPECIFICATION.md) the full design.
 
-- Mobile
+## Building from source
 
-<p>
-  <img src="readme_assets/screenshot-mobile-dark-mode.png" width="400" alt="Screenshot Mobile Dashboard (Dark Mode)" />
-  <img src="readme_assets/screenshot-mobile-navbar-dark-mode.png" width="400" alt="Screenshot Mobile Dashboard (Light Mode)" /> 
-</p>
+Windows 10 or 11 only for now. You need [Node.js](https://nodejs.org) 22,
+[Rust](https://rustup.rs) and the
+[Tauri prerequisites](https://tauri.app/start/prerequisites/).
 
-## Demo
+```powershell
+git clone https://github.com/DavidMc0/AntTorrent.git
+cd AntTorrent
+npm ci
+.\scripts\download-sidecar.ps1               # the Autonomi daemon
+.\scripts\download-sidecar-qbittorrent.ps1   # qBittorrent
+npx tauri dev
+```
 
-A live demo **with mocked data** is available here: https://vuetorrent.github.io/demo
+To look at the interface without any of that, run `npx vite -m demo` after
+`npm ci`. It uses made-up torrents and publishes nothing.
 
-> [!NOTE] This version isn't connected to a qBittorrent instance.
->
-> Don't try to download torrents or change preferences, it won't work 😉
+> [!NOTE]
+> Don't run it on a PC that also has the official Autonomi app. The two
+> currently share a settings folder, which can stop AntTorrent connecting to
+> qBittorrent. A fix is planned.
 
-## Installation
+Run the tests with `npm test`, and `cargo test --lib` in `src-tauri`.
 
-Checkout the [wiki](https://github.com/VueTorrent/VueTorrent/wiki/Installation)!
+## Credits and licence
 
-## Development
+AntTorrent is built on other people's work:
 
-- Clone the repo
-- `npm install`
-- `npm start`
-- `npm run lint` (to format the code)
-- `docker-compose up -d` (starts a qbittorrent docker, optional)
-- Open the WebUI on localhost with the default credentials
-  - Default username is always `admin`
-  - Default password is `adminadmin` **on 4.6.0 and below**, and is generated in logs on 4.6.1 and above
-- Make sure "CSRF protection" and "Host header verification" is disabled in the qBittorrent preferences
-- Edit `env.development` to tweak your dev environment (e.g. mocked data)
+- [VueTorrent](https://github.com/VueTorrent/VueTorrent) (GPL-3.0): the
+  interface is a fork of version 2.9.0, and its full history is kept here.
+- [ant-ui](https://gitlab.com/autonomi/ant-ui), by Autonomi: the starting point
+  for the desktop backend and payments. Its original interface is in `legacy/`.
+- [qBittorrent](https://www.qbittorrent.org) and the Autonomi daemon run as
+  separate programs and are downloaded by the scripts above.
 
-## Features
-
-- Torrents
-  - add / remove / pause / resume / rename torrents
-  - selectively download files
-  - view info / trackers / peers / content / tags & categories
-  - search for new torrents straight from the WebUI!
-- Keyboard shortcuts!
-  - Mac keymap is supported (use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>)
-  - Press <kbd>Escape</kbd> to dismiss any dialogs or to return to Dashboard view
-  - Dashboard
-    - Select all torrents with <kbd>Ctrl</kbd>-<kbd>A</kbd>
-    - Focus search input with <kbd>Ctrl</kbd>-<kbd>F</kbd>
-      - Press again to enable native browser search
-    - When no dialogs are opened, press <kbd>Escape</kbd> to unfocus search input
-      - Press again to unselect all torrents
-    - Delete selected torrents with <kbd>Delete</kbd> (<kbd>Fn</kbd>-<kbd>Backspace</kbd> on Mac)
-    - <kbd>Ctrl</kbd>-click on a torrent card to enable multi-select mode
-    - Hold <kbd>Shift</kbd> and click on a torrent card to select all torrents between the last selected torrent and the clicked torrent
-- System
-  - see session stats (down / upload speed, session uploaded / downloaded, free space)
-  - beautiful transfer graphs
-  - change the most common settings
-- Extra features the default WebUI doesn't have
-  - mobile friendly! (can be installed as a PWA)
-  - Configureable Dashboard: choose which torrent properties are shown for both busy and completed torrents
-- Optimized for the latest version of qBittorrent
-- Additional backend for improved experience, [see the repo for more info](https://github.com/VueTorrent/vuetorrent-backend)
-  - This is a work in progress, and is not required to use VueTorrent
-  - Stores server-side settings
-
-## Important Information
-
-VueTorrent is a **WebUI** (think of it as a "visual skin") that uses qBittorrent's API, enabling compatibility with automation solutions like the Servarr stack.
-
-Everything that is compatible with the classic qBittorrent WebUI will work regardless of the WebUI you chose to use, whether its VueTorrent or another one.
-
-## Contributing
-
-We gladly accept contributions!
-
-Any help is appreciated, whether it's reporting bugs, suggesting enhancements, contributing code or localizing the app.
-
-See the [Contributing Guidelines](https://github.com/VueTorrent/VueTorrent/blob/master/.github/CONTRIBUTING.md) for more information.
-
-## Support
-
-- [![Discord](https://img.shields.io/discord/1170618192956243998?logo=discord)](https://discord.gg/KDQP7fR467)
-- [![Wiki](https://img.shields.io/badge/Wiki-blue)](https://github.com/VueTorrent/VueTorrent/wiki)
-- [![FAQ](https://img.shields.io/badge/FAQ-orange)](https://github.com/VueTorrent/VueTorrent/wiki/FAQ)
-
-If any of the above didn't help, feel free to open an issue!
-
-See the [Contributing Guidelines](https://github.com/VueTorrent/VueTorrent/blob/master/.github/CONTRIBUTING.md) for more information.
-
-## Funding
-
-All donations are appreciated but purely optional.
-
-Checkout the sponsor section of the repository.
-
-## Contributors
-
-- [@m4ximuel](https://github.com/m4ximuel)
-- [@Larsluph](https://github.com/Larsluph)
+AntTorrent is licensed under the [GNU GPL v3](LICENSE). It is an independent
+project, not affiliated with or endorsed by Autonomi, qBittorrent or VueTorrent.
