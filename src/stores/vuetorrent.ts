@@ -8,6 +8,18 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
 
+/**
+ * AntTorrent: finished torrents start without the fields that only matter
+ * while downloading (ETA, download speed, availability).
+ */
+function defaultDoneProperties(): PropertyData {
+  const props: PropertyData = JSON.parse(JSON.stringify(propsData))
+  for (const name of [DashboardProperty.ETA, DashboardProperty.DOWNLOAD_SPEED, DashboardProperty.AVAILABILITY]) {
+    props[name].active = false
+  }
+  return props
+}
+
 export const useVueTorrentStore = defineStore(
   'vuetorrent',
   () => {
@@ -31,7 +43,7 @@ export const useVueTorrentStore = defineStore(
     const uiTitleCustom = ref('')
     const isDrawerRight = ref(false)
     const isPaginationOnTop = ref(false)
-    const hideChipIfUnset = ref(false)
+    const hideChipIfUnset = ref(true)
     const enableRatioColors = ref(true)
     const enableHashColors = ref(true)
     const paginationSize = ref(15)
@@ -46,10 +58,10 @@ export const useVueTorrentStore = defineStore(
     const hideColoredChip = ref(false)
 
     const _busyProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
-    const _doneProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
+    const _doneProperties = ref<PropertyData>(defaultDoneProperties())
 
     const _busyGridProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
-    const _doneGridProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
+    const _doneGridProperties = ref<PropertyData>(defaultDoneProperties())
 
     const _tableProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
 
@@ -292,7 +304,7 @@ export const useVueTorrentStore = defineStore(
         uiTitleCustom.value = ''
         isDrawerRight.value = false
         isPaginationOnTop.value = false
-        hideChipIfUnset.value = false
+        hideChipIfUnset.value = true
         enableRatioColors.value = true
         enableHashColors.value = true
         paginationSize.value = 15
@@ -307,10 +319,10 @@ export const useVueTorrentStore = defineStore(
         hideColoredChip.value = false
 
         _busyProperties.value = JSON.parse(JSON.stringify(propsData))
-        _doneProperties.value = JSON.parse(JSON.stringify(propsData))
+        _doneProperties.value = defaultDoneProperties()
 
         _busyGridProperties.value = JSON.parse(JSON.stringify(propsData))
-        _doneGridProperties.value = JSON.parse(JSON.stringify(propsData))
+        _doneGridProperties.value = defaultDoneProperties()
 
         _tableProperties.value = JSON.parse(JSON.stringify(propsData))
       }

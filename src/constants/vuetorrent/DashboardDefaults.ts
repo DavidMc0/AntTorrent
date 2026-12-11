@@ -211,7 +211,8 @@ export const propsMetadata: PropertyMetadata = {
     type: DashboardPropertyType.DATA
   },
   [DashboardProperty.AVAILABILITY]: {
-    props: { titleKey: 'torrent.properties.availability', value: t => t.availability.toString() },
+    // AntTorrent: qBittorrent reports -1 when it has no figure (e.g. paused or finished).
+    props: { titleKey: 'torrent.properties.availability', value: t => (t.availability < 0 ? '—' : t.availability.toString()) },
     type: DashboardPropertyType.TEXT
   },
   [DashboardProperty.AVG_DOWNLOAD_SPEED]: {

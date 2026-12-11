@@ -8,7 +8,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
-const props = defineProps<{ torrent: Torrent }>()
+const props = defineProps<{
+  torrent: Torrent
+  /** Adds an "Autonomi" caption, matching the other fields in list and grid views. */
+  labelled?: boolean
+}>()
 
 const { t } = useI18n()
 const router = useRouter()
@@ -20,6 +24,8 @@ const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
 const isComplete = computed(() => props.torrent.progress >= 1)
 /** The files may not be on disk, so there is nothing safe to offer. */
 const isBroken = computed(() => [TorrentState.ERROR, TorrentState.MISSING_FILES].includes(props.torrent.state))
+/** Unfinished, never-published torrents show nothing, caption included. */
+const hasContent = computed(() => pin.value.status !== 'unpinned' || isComplete.value)
 
 /** Opens the full Publish dialog, attestation and all — never a one-click publish. */
 function openPublish() {
@@ -32,7 +38,8 @@ function openDetail() {
 </script>
 
 <template>
-  <span class="autonomi-badge" @click.stop @dblclick.stop>
+  <span v-if="hasContent" class="autonomi-badge" :class="{ 'd-flex flex-column': labelled }" @click.stop @dblclick.stop>
+    <span v-if="labelled" class="text-caption text-grey">{{ t('autonomi.column') }}</span>
     <v-chip v-if="pin.status === 'uploading'" size="small" color="autonomi" variant="tonal">
       <v-progress-circular indeterminate size="12" width="2" class="mr-2" />
       {{ t('autonomi.badge.publishing') }}

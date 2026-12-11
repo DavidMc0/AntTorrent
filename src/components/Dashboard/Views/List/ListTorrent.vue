@@ -72,7 +72,7 @@ const stateColor = computed(() => current.value.colors[`torrent-${props.torrent.
         <template v-for="ppt in torrentProperties">
           <component v-if="ppt.props" :is="getComponent(ppt.type)" :torrent="torrent" v-bind="ppt.props" />
         </template>
-        <AutonomiBadge :torrent="torrent" />
+        <AutonomiBadge :torrent="torrent" labelled />
       </div>
     </v-card-text>
   </v-card>
