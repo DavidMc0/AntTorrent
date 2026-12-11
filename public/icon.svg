@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <!-- AntTorrent: an ant from above, heading down; its head is a download arrow. -->
   <rect width="512" height="512" rx="104" fill="#22333f"/>
-  <g fill="none" stroke="#64ceaa" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M232 226 160 190 120 118M280 226 352 190 392 118"/>
-    <path d="M228 250H146L94 218M284 250H366L418 218"/>
-    <path d="M232 272 158 304 104 362M280 272 354 304 408 362"/>
-    <path d="M214 384 170 412 160 456M298 384 342 412 352 456"/>
-  </g>
   <g fill="#fff">
-    <ellipse cx="256" cy="134" rx="58" ry="76"/>
-    <ellipse cx="256" cy="250" rx="36" ry="50"/>
+    <!-- antennae, head, infinity loop, download arrow -->
+    <path d="M191.7 93.2C223.5 101.6 238 129 241.4 148.2L228.9 152.3C228.1 133.2 212.9 112.2 188.9 104.8ZM322.3 93.2C290.5 101.6 276 129 272.6 148.2L285.1 152.3C285.9 133.2 301.1 112.2 325.1 104.8Z"/>
+    <path d="M257 141.4C268.5 141.4 303.9 146.8 303.9 175.6C303.9 194.2 280.2 217 258.7 225Q257 226.6 255.3 225C233.8 217 210.1 194.2 210.1 175.6C210.1 146.8 245.5 141.4 257 141.4Z"/>
+    <path d="M242.3 238.8L190.7 201.4A88.2 88.2 0 1 0 190.7 344.3L345.5 232.2A50.2 50.2 0 1 1 345.5 313.6L304.1 283.5L292.2 292.2L292.2 321.8L323.3 344.3A88.2 88.2 0 1 0 323.3 201.4L168.5 313.6A50.2 50.2 0 1 1 168.5 232.2L209.9 262.2Z"/>
+    <path d="M238.6 331L275.4 304.3L275.4 361.6L297.9 361.6L257 418.5L216.1 361.6L238.6 361.6Z"/>
   </g>
-  <path d="M186 332H326L256 420Z" fill="#fff" stroke="#fff" stroke-width="32" stroke-linejoin="round"/>
 </svg>
