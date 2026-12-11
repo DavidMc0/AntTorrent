@@ -164,11 +164,23 @@ impl Default for AppConfig {
     }
 }
 
+/// AntTorrent's own settings folder: `%APPDATA%\AntTorrent` on Windows.
+///
+/// Never `autonomi/ant-gui`, which the Rust backend was ported with: that
+/// belongs to the official Autonomi app. While both apps wrote the same
+/// `config.toml`, each dropped the fields it did not know, and losing
+/// `qbit_webui_password` locked AntTorrent out of its own qBittorrent.
+///
+/// Debug builds honour `ANTTORRENT_CONFIG_DIR`, to run against a second, empty
+/// profile without touching the real one.
 pub(crate) fn config_path() -> PathBuf {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("ANTTORRENT_CONFIG_DIR") {
+        return PathBuf::from(dir);
+    }
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("autonomi")
-        .join("ant-gui")
+        .join("AntTorrent")
 }
 
 /// User-addressable directory for persisted datamap files on **fresh

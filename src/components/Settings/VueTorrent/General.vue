@@ -106,7 +106,19 @@ const registerMagnetHandler = () => {
 const checkNewVersion = async () => {
   if (vueTorrentVersion.value === 'DEV') return
 
-  const latest = await github.getVersion()
+  let latest: string | null
+  try {
+    latest = await github.getVersion()
+  } catch {
+    toast.error(t('autonomi.version.checkFailed'))
+    return
+  }
+
+  if (latest === null) {
+    toast.info(t('autonomi.version.noRelease'))
+    return
+  }
+
   if (`v${vueTorrentVersion.value}` === latest) {
     toast.success(t('toast.version.latest'))
     return
@@ -255,8 +267,8 @@ onBeforeMount(() => {
           <h3>
             {{ t('settings.vuetorrent.general.currentVersion') }}
             <span v-if="!vueTorrentVersion">undefined</span>
-            <a v-else-if="vueTorrentVersion === 'DEV'" target="_blank" href="https://github.com/VueTorrent/VueTorrent/">{{ vueTorrentVersion }}</a>
-            <a v-else target="_blank" :href="`https://github.com/VueTorrent/VueTorrent/releases/tag/v${vueTorrentVersion}`">{{ vueTorrentVersion }}</a>
+            <a v-else-if="vueTorrentVersion === 'DEV'" target="_blank" href="https://github.com/DavidMc0/AntTorrent">{{ vueTorrentVersion }}</a>
+            <a v-else target="_blank" :href="`https://github.com/DavidMc0/AntTorrent/releases/tag/v${vueTorrentVersion}`">{{ vueTorrentVersion }}</a>
           </h3>
         </v-col>
 

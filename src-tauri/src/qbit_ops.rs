@@ -79,7 +79,7 @@ async fn resolve_free_port(client: &reqwest::Client) -> Option<u16> {
 }
 
 /// Isolated from any system qBittorrent install, consistent with the
-/// existing config layout (`config::config_path()` == `~/.config/autonomi/ant-gui`
+/// existing config layout (`config::config_path()` == `%APPDATA%\AntTorrent`
 /// or the platform equivalent).
 fn qbit_profile_dir() -> PathBuf {
     config::config_path().join("qbittorrent-profile")
@@ -166,8 +166,9 @@ fn generate_webui_credentials() -> (String, String) {
 ///   prompt at startup and never reaches the point of binding the WebUI.
 ///
 /// **Credentials are deliberately NOT here.** `WebUI\Username` and
-/// `WebUI\Password_PBKDF2` stay first-run-only: re-asserting them would
-/// overwrite a password the user set in qBittorrent's own UI on every launch.
+/// `WebUI\Password_PBKDF2` are written only when we hold no password at all
+/// (see `write_qbit_config`): re-asserting them would overwrite a password the
+/// user set in qBittorrent's own UI on every launch.
 /// A user-changed password still breaks adoption, but it fails *loudly* in
 /// `authenticate_as_ours` rather than silently binding no port. Adding them
 /// is a decision, not a routine change — as is anything else in this list.
@@ -217,53 +218,61 @@ fn set_ini_key(lines: &mut Vec<String>, section: &str, key: &str, value: &str) {
     lines.insert(at, entry);
 }
 
-/// Write (or update) the qBittorrent WebUI config. If the ini already exists,
-/// the `WebUI\Port` line and every entry in `POLICY_KEYS` are re-applied in
-/// place — everything else (including any in-app settings the user changed)
-/// is left untouched, and `Ok(None)` is returned. Otherwise a fresh config is
-/// written with freshly generated credentials (see
-/// `generate_webui_credentials`) and `Ok(Some(plaintext_password))` is
-/// returned so the caller can persist it.
-fn write_qbit_config(port: u16) -> std::io::Result<Option<String>> {
-    let path = qbit_config_file();
-    if path.exists() {
-        let content = std::fs::read_to_string(&path)?;
-        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
-
-        set_ini_key(&mut lines, "Preferences", "WebUI\\Port", &port.to_string());
-        for (section, key, value) in POLICY_KEYS {
-            set_ini_key(&mut lines, section, key, value);
-        }
-
-        std::fs::write(&path, lines.join("\n") + "\n")?;
-        Ok(None)
+/// Write (or update) the qBittorrent WebUI config at `path`.
+///
+/// If the ini already exists, the `WebUI\Port` line and every entry in
+/// `POLICY_KEYS` are re-applied in place and everything else (including any
+/// in-app settings the user changed) is left untouched. Otherwise a fresh
+/// config is written.
+///
+/// New credentials are generated for a fresh config, and also for an existing
+/// one when `have_password` is false. The ini holds only a hash, so once our
+/// stored copy is gone no login can ever succeed; replacing both halves is the
+/// only way back in. They are returned as `Ok(Some(plaintext_password))` for
+/// the caller to persist; `Ok(None)` means the stored password still applies.
+fn write_qbit_config(
+    path: &std::path::Path,
+    port: u16,
+    have_password: bool,
+) -> std::io::Result<Option<String>> {
+    let exists = path.exists();
+    let mut lines: Vec<String> = if exists {
+        std::fs::read_to_string(path)?
+            .lines()
+            .map(str::to_string)
+            .collect()
     } else {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let (password, password_field) = generate_webui_credentials();
         // `General\StartMinimized` is the pre-5.x key, retained because it is
         // what qBittorrent migrates from on a first run; `POLICY_KEYS` adds
         // the 5.x `StartUpWindowState` that supersedes it.
-        let content = format!(
-            "[LegalNotice]\n\
-             Accepted=true\n\
-             \n\
-             [Preferences]\n\
-             WebUI\\Enabled=true\n\
-             WebUI\\Port={port}\n\
-             WebUI\\HostHeaderValidation=false\n\
-             WebUI\\Username={WEBUI_USERNAME}\n\
-             WebUI\\Password_PBKDF2=\"{password_field}\"\n\
-             General\\StartMinimized=true\n"
+        ["[LegalNotice]", "", "[Preferences]", "General\\StartMinimized=true"]
+            .map(str::to_string)
+            .to_vec()
+    };
+
+    let new_password = if exists && have_password {
+        None
+    } else {
+        let (password, field) = generate_webui_credentials();
+        set_ini_key(&mut lines, "Preferences", "WebUI\\Username", WEBUI_USERNAME);
+        set_ini_key(
+            &mut lines,
+            "Preferences",
+            "WebUI\\Password_PBKDF2",
+            &format!("\"{field}\""),
         );
-        let mut lines: Vec<String> = content.lines().map(str::to_string).collect();
-        for (section, key, value) in POLICY_KEYS {
-            set_ini_key(&mut lines, section, key, value);
-        }
-        std::fs::write(&path, lines.join("\n") + "\n")?;
-        Ok(Some(password))
+        Some(password)
+    };
+
+    set_ini_key(&mut lines, "Preferences", "WebUI\\Port", &port.to_string());
+    for (section, key, value) in POLICY_KEYS {
+        set_ini_key(&mut lines, section, key, value);
     }
+    std::fs::write(path, lines.join("\n") + "\n")?;
+    Ok(new_password)
 }
 
 async fn probe(client: &reqwest::Client, port: u16) -> bool {
@@ -384,8 +393,12 @@ pub async fn ensure_qbittorrent_running(
             CANDIDATE_PORTS[CANDIDATE_PORTS.len() - 1]
         )
     })?;
-    let generated_password =
-        write_qbit_config(port).map_err(|e| format!("Failed to write qBittorrent config: {e}"))?;
+    let generated_password = write_qbit_config(
+        &qbit_config_file(),
+        port,
+        app_config.qbit_webui_password.is_some(),
+    )
+    .map_err(|e| format!("Failed to write qBittorrent config: {e}"))?;
 
     app_config.qbit_webui_port = port;
     if let Some(password) = generated_password {
@@ -486,4 +499,90 @@ pub fn stop_qbittorrent_internal(state: &QbitState) {
 pub fn stop_qbittorrent(state: tauri::State<'_, QbitState>) -> Result<(), String> {
     stop_qbittorrent_internal(&state);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INI: &str = "[Preferences]\nWebUI\\Port=18080\nWebUI\\Username=someone\nWebUI\\Password_PBKDF2=\"old\"\nDownloads\\Keep=me\n";
+
+    /// A `qBittorrent.ini` path in its own temporary folder, removed on drop.
+    struct TempIni(PathBuf);
+
+    impl TempIni {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("anttorrent-test-{}", uuid::Uuid::new_v4())))
+        }
+        fn path(&self) -> PathBuf {
+            self.0.join("qBittorrent.ini")
+        }
+        fn read(&self) -> String {
+            std::fs::read_to_string(self.path()).unwrap()
+        }
+    }
+
+    impl Drop for TempIni {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// True if `password` is the one hashed into the ini.
+    fn ini_accepts(ini: &str, password: &str) -> bool {
+        use base64::Engine;
+        let engine = base64::engine::general_purpose::STANDARD;
+        let field = ini
+            .lines()
+            .find_map(|l| l.strip_prefix("WebUI\\Password_PBKDF2=\"@ByteArray("))
+            .and_then(|l| l.strip_suffix(")\""))
+            .unwrap();
+        let (salt, hash) = field.split_once(':').unwrap();
+        let mut expected = [0u8; 64];
+        pbkdf2::pbkdf2_hmac::<sha2::Sha512>(
+            password.as_bytes(),
+            &engine.decode(salt).unwrap(),
+            100_000,
+            &mut expected,
+        );
+        engine.decode(hash).unwrap() == expected
+    }
+
+    #[test]
+    fn fresh_profile_gets_credentials_and_policy() {
+        let ini = TempIni::new();
+        let password = write_qbit_config(&ini.path(), 18081, false).unwrap().unwrap();
+        let text = ini.read();
+        assert!(ini_accepts(&text, &password));
+        assert!(text.contains("WebUI\\Port=18081\n"));
+        assert!(text.contains("WebUI\\Username=anttorrent\n"));
+        for (_, key, value) in POLICY_KEYS {
+            assert!(text.contains(&format!("{key}={value}\n")), "{key}");
+        }
+    }
+
+    #[test]
+    fn existing_profile_keeps_its_credentials() {
+        let ini = TempIni::new();
+        std::fs::create_dir_all(&ini.0).unwrap();
+        std::fs::write(ini.path(), INI).unwrap();
+        assert!(write_qbit_config(&ini.path(), 18082, true).unwrap().is_none());
+        let text = ini.read();
+        assert!(text.contains("WebUI\\Username=someone\n"));
+        assert!(text.contains("WebUI\\Password_PBKDF2=\"old\"\n"));
+        assert!(text.contains("WebUI\\Port=18082\n"));
+    }
+
+    #[test]
+    fn lost_password_is_replaced_without_losing_settings() {
+        let ini = TempIni::new();
+        std::fs::create_dir_all(&ini.0).unwrap();
+        std::fs::write(ini.path(), INI).unwrap();
+        let password = write_qbit_config(&ini.path(), 18080, false).unwrap().unwrap();
+        let text = ini.read();
+        assert!(ini_accepts(&text, &password));
+        assert_eq!(text.matches("WebUI\\Password_PBKDF2=").count(), 1);
+        assert!(text.contains("WebUI\\Username=anttorrent\n"));
+        assert!(text.contains("Downloads\\Keep=me\n"));
+    }
 }

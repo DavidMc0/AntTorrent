@@ -9,10 +9,12 @@ export class Github {
   }
 
   /**
-   * Fetches the latest version of VueTorrent
+   * Fetches the tag of AntTorrent's latest release, or null if there isn't one yet
    */
-  async getVersion(): Promise<string> {
-    const { data } = await this.axios.get('https://api.github.com/repos/vuetorrent/vuetorrent/releases/latest')
-    return data.tag_name
+  async getVersion(): Promise<string | null> {
+    const { data, status } = await this.axios.get('https://api.github.com/repos/DavidMc0/AntTorrent/releases/latest', {
+      validateStatus: status => status === 200 || status === 404
+    })
+    return status === 404 ? null : data.tag_name
   }
 }

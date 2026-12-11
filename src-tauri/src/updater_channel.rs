@@ -28,8 +28,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::{Notify, RwLock};
 
 const STABLE_ENDPOINT: &str =
-    "https://github.com/WithAutonomi/ant-ui/releases/latest/download/latest.json";
-const RELEASES_API: &str = "https://api.github.com/repos/WithAutonomi/ant-ui/releases?per_page=10";
+    "https://github.com/DavidMc0/AntTorrent/releases/latest/download/latest.json";
+const RELEASES_API: &str = "https://api.github.com/repos/DavidMc0/AntTorrent/releases?per_page=10";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct UpdaterChannelState {
@@ -281,7 +281,7 @@ async fn resolve_updater_endpoint(app: &AppHandle) -> Result<Url, String> {
 /// `latest.json` asset URL on that release.
 async fn fetch_latest_prerelease_url() -> Result<Url, String> {
     let client = reqwest::Client::builder()
-        .user_agent("ant-gui-updater")
+        .user_agent("anttorrent-updater")
         .timeout(HTTP_TIMEOUT)
         .build()
         .map_err(|e| format!("HTTP client init: {e}"))?;
@@ -319,7 +319,7 @@ async fn fetch_latest_prerelease_url() -> Result<Url, String> {
         .as_str()
         .ok_or("Release missing tag_name")?;
     let url_str =
-        format!("https://github.com/WithAutonomi/ant-ui/releases/download/{tag}/latest.json");
+        format!("https://github.com/DavidMc0/AntTorrent/releases/download/{tag}/latest.json");
     Url::parse(&url_str).map_err(|e| format!("Bad asset URL {url_str}: {e}"))
 }
 

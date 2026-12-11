@@ -1,5 +1,9 @@
 {
   "autonomi": {
+    "version": {
+      "noRelease": "AntTorrent has no release yet.",
+      "checkFailed": "Could not check for a new version."
+    },
     "column": "Autonomi",
     "badge": {
       "publish": "Publish to Autonomi",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicholasgasior/tauri-v2-schema/refs/heads/master/tauri.conf.json",
   "productName": "AntTorrent",
-  "version": "0.8.2",
+  "version": "0.1.0",
   "identifier": "com.anttorrent.app",
   "build": {
     "frontendDist": "../vuetorrent/public",
@@ -45,11 +45,6 @@
         "https://github.com/DavidMc0/AntTorrent/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE5QkRCMzU2RkEwNThEQUEKUldTcWpRWDZWck85cVR5ejYxTDlRWVQ4LzBrNFBiSXpvS1o2NGxSRndZU1hoUEZ2UUZmT3lhTE0K"
-    },
-    "deep-link": {
-      "desktop": {
-        "schemes": ["autonomi"]
-      }
     }
   }
 }

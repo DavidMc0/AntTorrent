@@ -12,7 +12,7 @@ use config::{AppConfig, FileMetaResult, UploadHistory, UploadHistoryEntry};
 use qbit_ops::QbitState;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 use tokio::sync::{watch, RwLock};
 
 // ── SSE proxy state ──
@@ -123,8 +123,7 @@ fn get_app_version() -> String {
 /// 1. Shared data directory (`ant_core::config::data_dir()` — e.g. `%APPDATA%/ant/`,
 ///    `~/Library/Application Support/ant/`). This is where devnet launchers should
 ///    write the manifest so any consumer (GUI, CLI, TUI) can discover it.
-/// 2. Legacy GUI config directory (`config_path()` — `~/.config/autonomi/ant-gui/`
-///    on Linux, platform equivalent elsewhere). Kept for backward compatibility.
+/// 2. AntTorrent's own config directory (`config_path()`).
 ///
 /// Returns the parsed manifest info for the frontend, or null if no manifest found.
 #[tauri::command]
@@ -132,14 +131,14 @@ fn load_devnet_manifest() -> Result<Option<serde_json::Value>, String> {
     let manifest_name = "devnet-manifest.json";
 
     // 1. Shared data directory (preferred — any tool can write here)
-    // 2. Legacy GUI config directory (backward compat)
+    // 2. AntTorrent's own config directory
     let manifest_path = ant_core::config::data_dir()
         .ok()
         .map(|d| d.join(manifest_name))
         .filter(|p| p.exists())
         .or_else(|| {
-            let legacy = config::config_path().join(manifest_name);
-            legacy.exists().then_some(legacy)
+            let own = config::config_path().join(manifest_name);
+            own.exists().then_some(own)
         });
 
     let Some(manifest_path) = manifest_path else {
@@ -749,23 +748,6 @@ fn save_upload_history(entries: Vec<UploadHistoryEntry>) -> Result<(), String> {
     history.save().map_err(|e| e.to_string())
 }
 
-/// Holds `autonomi://` deep-link URLs captured at cold start, before the
-/// frontend is mounted and listening. Drained once via `take_pending_deep_links`.
-/// Live (warm) opens are delivered through the "deep-link" event instead; the
-/// frontend dedupes the brief overlap.
-#[derive(Default)]
-struct DeepLinkState(std::sync::Mutex<Vec<String>>);
-
-/// Drain any deep-link URLs the app was launched with. Returns and clears them.
-#[tauri::command]
-fn take_pending_deep_links(state: tauri::State<DeepLinkState>) -> Vec<String> {
-    state
-        .0
-        .lock()
-        .map(|mut g| std::mem::take(&mut *g))
-        .unwrap_or_default()
-}
-
 #[tauri::command]
 fn export_datamaps(dest_zip: String) -> Result<datamap_backup::ExportSummary, String> {
     datamap_backup::export_datamaps(&dest_zip)
@@ -813,38 +795,19 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default();
 
-    // Single-instance MUST be registered first. On Windows/Linux it forwards a
-    // deep link opened while the app is already running into this instance
-    // (the `deep-link` feature triggers the deep-link plugin's on_open_url) and
-    // focuses the existing window instead of letting the OS spawn a duplicate.
+    // Single-instance MUST be registered first. A second launch focuses the
+    // existing window instead of starting a duplicate.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
-            }
-            // Forward any autonomi:// URL the second instance was launched with.
-            // Done explicitly (not only via the deep-link feature) so warm-start
-            // works reliably on Windows/Linux regardless of feature forwarding.
-            let urls: Vec<String> = argv
-                .iter()
-                .filter(|a| a.starts_with("autonomi:"))
-                .cloned()
-                .collect();
-            if !urls.is_empty() {
-                if let Some(state) = app.try_state::<DeepLinkState>() {
-                    if let Ok(mut g) = state.0.lock() {
-                        g.extend(urls.iter().cloned());
-                    }
-                }
-                let _ = app.emit("deep-link", urls);
             }
         }));
     }
 
     builder
-        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
@@ -860,43 +823,8 @@ pub fn run() {
         .manage(publish_ops::PublishState::default())
         .manage(Arc::new(SseState::new()))
         .manage(updater_channel::UpdaterChannelState::new())
-        .manage(DeepLinkState::default())
         .manage(QbitState::default())
         .setup(|app| {
-            use tauri_plugin_deep_link::DeepLinkExt;
-
-            // Runtime registration so `autonomi://` resolves to this build on
-            // Windows/Linux without a full install (needed for `tauri dev`).
-            // macOS registers via the bundled Info.plist instead.
-            #[cfg(any(target_os = "windows", target_os = "linux"))]
-            {
-                let _ = app.deep_link().register_all();
-            }
-
-            // Cold start: capture the launch URL(s) so the frontend can drain
-            // them once mounted — the on_open_url event below may fire before
-            // any JS listener exists.
-            if let Ok(Some(urls)) = app.deep_link().get_current() {
-                if let Some(state) = app.try_state::<DeepLinkState>() {
-                    if let Ok(mut g) = state.0.lock() {
-                        g.extend(urls.iter().map(|u| u.to_string()));
-                    }
-                }
-            }
-
-            // Warm/live opens: forward to the frontend (and stash in pending so
-            // a cold-start delivery via this path isn't lost before mount).
-            let handle = app.handle().clone();
-            app.deep_link().on_open_url(move |event| {
-                let urls: Vec<String> = event.urls().iter().map(|u| u.to_string()).collect();
-                if let Some(state) = handle.try_state::<DeepLinkState>() {
-                    if let Ok(mut g) = state.0.lock() {
-                        g.extend(urls.iter().cloned());
-                    }
-                }
-                let _ = handle.emit("deep-link", urls);
-            });
-
             // Sidecar startup belongs to the app lifecycle, not to whichever
             // frontend happens to be mounted.
             //
@@ -955,7 +883,6 @@ pub fn run() {
             save_upload_history,
             export_datamaps,
             import_datamaps,
-            take_pending_deep_links,
             discover_daemon_url,
             ensure_daemon_running,
             restart_daemon,
