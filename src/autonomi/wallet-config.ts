@@ -1,11 +1,9 @@
 import { arbitrum } from '@reown/appkit/networks'
 import { useAutonomiSettingsStore } from '@/stores/autonomiSettings'
 
-// Project ID from cloud.reown.com. This one is ant-ui's (WithAutonomi's,
-// "shared with project-dave"), carried over in the port. AntTorrent must
-// register its own at cloud.reown.com before any distributed build — see the
-// loose ends in docs/PROGRESS.md.
-export const WALLETCONNECT_PROJECT_ID = 'c57e0bb001a4dc96b54b9ced656a3cb8'
+// AntTorrent's own project ID from cloud.reown.com. Not a secret: every app
+// using WalletConnect ships its ID in the client.
+export const WALLETCONNECT_PROJECT_ID = '0cdc0ab53b71371680e8d216b9958bd6'
 
 // Mainnet defaults
 export const ANT_TOKEN_ADDRESS = '0xa78d8321B20c4Ef90eCd72f2588AA985A4BDb684' as const

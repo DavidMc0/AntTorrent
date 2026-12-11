@@ -28,8 +28,6 @@ VueTorrent's README, branding, templates and workflows are replaced.
 the owner's: switch the repo to public.
 
 **Before the first downloadable build**, not before going public:
-- Register AntTorrent's own WalletConnect project ID at cloud.reown.com;
-  `wallet-config.ts` still uses ant-ui's.
 - Get Autonomi's one-line confirmation of ant-ui's licence (§9.7).
 - The Windows program is still called `ant-gui.exe`, the same name as the
   official app's. Rename it before building an installer.
@@ -89,6 +87,9 @@ bind. Where older notes below cite "the resolved block in §6", look there.
   three the same.
 - **Version check and updater** now point at `DavidMc0/AntTorrent`. With no
   release, Settings says so.
+- **Own WalletConnect project ID** (`wallet-config.ts`), registered by the
+  owner. The connect window and its QR code load with it in the running app;
+  no phone has been paired through it yet.
 - **Secret scan:** gitleaks 8.30.1 over all of `main`'s history, its merge
   commits and the current files. Every hit was a false positive: public
   contract addresses and an updater public key.
@@ -1157,9 +1158,8 @@ Note there is also a separately installed `antd.exe` under
   (5.3.0 itself is a minor bump with Web API risk — not adopted; see the
   qBittorrent pin note below.)
 
-- **WalletConnect project ID is ant-ui's** (`wallet-config.ts`, "shared with
-  project-dave"). Register AntTorrent's own at cloud.reown.com before any
-  distributed build.
+- ~~**WalletConnect project ID is ant-ui's**~~ Replaced by AntTorrent's own,
+  2026-12-11.
 - **node2 was not running on 2026-09-27** (no `ant-node` process; the daemon
   was also down). Most likely a machine restart. Not restarted — it would
   re-take the build lock mid-phase. Restart it deliberately when wanted.
