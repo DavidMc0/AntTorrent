@@ -5,7 +5,6 @@ import { defineConfig, loadEnv } from 'vite'
 import { configDefaults } from 'vitest/config'
 import vuetify from 'vite-plugin-vuetify'
 import { resolve } from 'node:path'
-import topLevelAwait from 'vite-plugin-top-level-await'
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -34,11 +33,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       vue(),
-      vuetify(),
-      topLevelAwait({
-        promiseExportName: '__tla',
-        promiseImportName: i => `__tla_${i}`
-      })
+      vuetify()
     ],
     publicDir: './public',
     resolve: {
@@ -47,7 +42,9 @@ export default defineConfig(({ mode }) => {
       }
     },
     server: {
-      host: '0.0.0.0',
+      // This PC only. VueTorrent used 0.0.0.0, which also served the project to
+      // everyone on the local network.
+      host: 'localhost',
       port: 3000,
       // tauri.conf.json's devUrl hardcodes 3000, so a silent fallback to
       // another port would leave the desktop shell pointing at nothing.

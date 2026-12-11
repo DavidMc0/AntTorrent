@@ -90,6 +90,23 @@ bind. Where older notes below cite "the resolved block in §6", look there.
 - **Own WalletConnect project ID** (`wallet-config.ts`), registered by the
   owner. The connect window and its QR code load with it in the running app;
   no phone has been paired through it yet.
+- **Dev server is local only** (`vite.config.ts`). It listened on every network
+  interface, which served the project to the local network.
+- **npm packages updated:** Vite 5 → 6, Vitest 1 → 4, axios 1.22, uuid 11,
+  faker 10. No critical advisories remain.
+  - **Held back on purpose:** viem, wagmi and Reown AppKit are unchanged, as
+    they handle payments. Re-run the devnet suite when bumping them.
+  - **Still flagged:** mainly packages inside AppKit, lint and type-check
+    tools, and `vue-i18n` (fixed only in v11, a major bump).
+- **The production build was broken and now works.** The old build crashed on
+  startup with a blank window; `npm run build` passing did not show it.
+  `vite-plugin-top-level-await` is removed, as WebView2 needs no such
+  translation. The fix came with the updates; the exact cause was not traced.
+  - **Verified in the app, dev server and production build:** login, torrent
+    list, wallet QR code and settings.
+  - Not yet run: a packaged installer.
+  - Known and harmless so far: one `reading 'plugins'` console error. The old
+    version logs it too.
 - **Secret scan:** gitleaks 8.30.1 over all of `main`'s history, its merge
   commits and the current files. Every hit was a false positive: public
   contract addresses and an updater public key.
