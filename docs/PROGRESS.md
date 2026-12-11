@@ -24,8 +24,9 @@ address that streams a single v1 file, which our bundled publishes are not.
 then no longer match. `main` is AntTorrent; ant-ui's code is `upstream/main`.
 VueTorrent's README, branding, templates and workflows are replaced.
 
-**The public-repo checklist is done (2026-12-11, entry below).** What is left is
-the owner's: switch the repo to public.
+**The repo is public (2026-12-11)**, with secret scanning, push protection,
+Dependabot alerts and private vulnerability reporting on. Spec §6.0 gained
+**R8a** the same day: the Add dialog checks Autonomi before downloading.
 
 **Before the first downloadable build**, not before going public:
 - Get Autonomi's one-line confirmation of ant-ui's licence (§9.7).

@@ -586,7 +586,7 @@ Work through these phases in order. Each phase has a brief that can be passed di
 
 ### 6.0 Roadmap as revised in v1.3 (2026-11-10) — governs phase order and scope
 
-> ⛔ **Plan change (v1.3).** Written in the progress review the owner asked for on 2026-11-10. **This section governs wherever older text in §3, §4.3, §6, §7 or §8 disagrees.** It reverses no ⛔ decision: publish-only, the safety wall, the hybrid manifest, dual beacons, unsigned certificates and per-publisher pointers all stand. **The owner confirmed every item, R1 to R11, on 2026-11-10.** Treat them as settled.
+> ⛔ **Plan change (v1.3).** Written in the progress review the owner asked for on 2026-11-10. **This section governs wherever older text in §3, §4.3, §6, §7 or §8 disagrees.** It reverses no ⛔ decision: publish-only, the safety wall, the hybrid manifest, dual beacons, unsigned certificates and per-publisher pointers all stand. **The owner confirmed every item, R1 to R11, on 2026-11-10,** and added R8a on 2026-12-11. Treat them as settled.
 
 **What the review found.**
 1. **Only half the promise is built, and the other half was scheduled last.** Publishing is nearly finished. Nothing lets anyone *download* a publish: `retrieve_publish` exists in Rust but has no UI, and the plan put retrieval inside Phase 9b, after node management and behind a third sidecar.
@@ -652,11 +652,25 @@ None of this changes what is stored. Re-run the devnet suite afterwards, because
 This drops the custom `verify_content` command, the v1 piece-stream reassembly, the 10% sampling, the "partially verified" state and quarantine. Steps 2 and 4 are ordinary Web API calls from the Vue service layer, so "no torrent logic in Rust" holds.
 
 **R8 — show "Available on Autonomi" only when it can be acted on.**
-- The badge and the filter appear only for a torrent whose address is known (share link, known feed, or later gossip). A beacon alone says "exists somewhere" with nothing to click, so it shows only as a line in the detail tab.
+- The badge and the filter appear only for a torrent whose address is known (share link, known feed, or later gossip). A beacon alone says "exists somewhere" with nothing to click, so it shows only as a line in the detail tab and in the Add dialog (R8a).
 - Check beacons for **incomplete torrents with no seeds**, and on demand. §3.6 scheduled checks for completed torrents, which already have their files.
 - `check_beacon` moves here from Phase 9b.
 
-**Acceptance for 6.5:** on a second profile, paste a share link for a torrent with zero seeds. It ends at 100% and seeding, verified by qBittorrent. Repeat with one byte of a retrieved file altered before the recheck, and confirm it is rejected.
+**R8a — check Autonomi in the Add dialog, before downloading** (owner decision, 2026-12-11). When a magnet or `.torrent` is added, the dialog looks its infohash up and shows one line per torrent:
+
+| Result | When | Action offered |
+|---|---|---|
+| "Available on Autonomi" | The address is known (`x.as`, or a known feed from Phase 9b) | "Download from Autonomi" (R6, R7) |
+| "Published on Autonomi, but the location is unknown" | A beacon exists, no address is known | None; the copy suggests asking for a share link |
+| "Not found on Autonomi" | No beacon | None |
+| "Couldn't check Autonomi" | Not connected, zero peers, or the lookup failed or timed out | None. **Never report this as "Not found"** |
+
+- **It never blocks adding.** The lookup runs in the background, and the normal Add button works throughout.
+- **Known address first, then the beacon.** For a hybrid torrent check both beacons; either one counts.
+- **Copy stays honest.** A beacon is unauthenticated, so it is never shown as proof that the content is genuine; R7's recheck decides that. "Not found" covers only torrents published with AntTorrent under this exact infohash.
+- **Infohash source:** a magnet carries it. A `.torrent` file needs it computed from the raw `info` bytes in the frontend, or from qBittorrent if its Web API can do so without adding the torrent (check when building). A plain HTTP link to a `.torrent` gets no check until the file has been fetched.
+
+**Acceptance for 6.5:** on a second profile, paste a share link for a torrent with zero seeds. It ends at 100% and seeding, verified by qBittorrent. Repeat with one byte of a retrieved file altered before the recheck, and confirm it is rejected. In the Add dialog, confirm all four R8a results, including "Couldn't check" with the network disconnected.
 
 #### Phase 7 — nodes, reduced
 
