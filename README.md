@@ -58,11 +58,6 @@ npx tauri dev
 To look at the interface without any of that, run `npx vite -m demo` after
 `npm ci`. It uses made-up torrents and publishes nothing.
 
-> [!NOTE]
-> Don't run it on a PC that also has the official Autonomi app. The two
-> currently share a settings folder, which can stop AntTorrent connecting to
-> qBittorrent. A fix is planned.
-
 Run the tests with `npm test`, and `cargo test --lib` in `src-tauri`.
 
 ## Credits and licence

@@ -248,6 +248,11 @@ every ant-core bump.
 
 Dev platform is Windows 11. Windows is the POC target; Linux/macOS are post-POC.
 
+- **AntTorrent's settings live in `%APPDATA%\AntTorrent`** (since 2026-12-11).
+  Never read or write `%APPDATA%\autonomi\ant-gui`: it is the official app's,
+  and sharing it lost our qBittorrent password. For a clean profile, run a debug
+  build with `ANTTORRENT_CONFIG_DIR` set to an empty folder. The ant data
+  folder, `%APPDATA%\ant`, is shared on purpose: both apps use one daemon.
 - **No `qbittorrent-nox` exists for Windows.** Use `qbittorrent.exe` with
   `--profile=<dir>`; `General\StartMinimized=true` suppresses the window.
 - **The ini lands one folder deeper than you expect:**

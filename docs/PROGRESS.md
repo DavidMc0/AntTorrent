@@ -3,17 +3,15 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-12-11 (new repo set up for going public) ·
+**Last updated:** 2026-12-11 (public-repo checklist done) ·
 branch `main` · Phase 6 work in progress · spec **v1.3**
 
 ## Start here next session
 
 **2026-12-10: on ant-core 0.17.0 / ant-cli 0.5.0, devnet suite re-run** (entry
-below). Before R1 and mainnet acceptance, two things need attention:
-1. **Ask Autonomi about `raw-chunks`.** Our manifest and beacons now depend on
-   a feature they describe as for testing and debugging.
-2. **Move AntTorrent out of ant-ui's config folder.** On the dev PC the app
-   currently cannot log in to its own qBittorrent because of it.
+below). Before R1 and mainnet acceptance, one thing needs attention:
+**ask Autonomi about `raw-chunks`.** Our manifest and beacons now depend on a
+feature they describe as for testing and debugging.
 
 **Owner's goal (2026-12-10): get the repo ready to be public**, then show it to
 the author of [Pikatto](https://github.com/Dry-Leaf/pikatto), a web catalogue of
@@ -26,13 +24,15 @@ address that streams a single v1 file, which our bundled publishes are not.
 then no longer match. `main` is AntTorrent; ant-ui's code is `upstream/main`.
 VueTorrent's README, branding, templates and workflows are replaced.
 
-Left to do before it is made public:
-- Fix the config-folder bug above, so a new user can run the app.
-- AntTorrent needs its own logo: the app icon is still Autonomi's, and the
-  favicon and web icons in `public/` are still VueTorrent's.
-- Run a dedicated secret scanner over the whole history. A pattern search of
-  our own commits on 2026-12-10 found nothing.
-- The version check in Settings (`services/Github.ts`) still asks VueTorrent.
+**The public-repo checklist is done (2026-12-11, entry below).** What is left is
+the owner's: switch the repo to public.
+
+**Before the first downloadable build**, not before going public:
+- Register AntTorrent's own WalletConnect project ID at cloud.reown.com;
+  `wallet-config.ts` still uses ant-ui's.
+- Get Autonomi's one-line confirmation of ant-ui's licence (§9.7).
+- The Windows program is still called `ant-gui.exe`, the same name as the
+  official app's. Rename it before building an installer.
 
 **2026-11-16: the Merkle under-replication finding is explained**, and
 `multibatch` has run (entries below).
@@ -68,6 +68,34 @@ records of §5.0a and Phases 1–5, and every superseded design, moved verbatim
 to `docs/archive/SPECIFICATION-archive.md`. Their resolved blocks still
 bind. Where older notes below cite "the resolved block in §6", look there.
 
+## 2026-12-11 — public-repo checklist
+
+- **Own settings folder.** AntTorrent now uses `%APPDATA%\AntTorrent`, not the
+  official app's `%APPDATA%\autonomi\ant-gui`.
+  - If the saved qBittorrent password is missing, a new one is written to both
+    `config.toml` and the ini, and other qBittorrent settings are kept.
+  - There is no migration code, because nothing had been released. The dev
+    PC's profile was copied across by hand; the old folder was left alone.
+  - Debug builds accept `ANTTORRENT_CONFIG_DIR` for a second, empty profile.
+  - **Verified in the running app:** an empty folder starts and logs in, and
+    the copied profile, which had lost its password, logs in again.
+- **`autonomi://` links are no longer taken over.** Each start registered
+  AntTorrent as their handler, though nothing here used them. The deep-link
+  plugin is removed; our share links are `magnet:` (§6.0 R6).
+- **Own logo:** `public/icon.svg` is the source. Regenerate the app icons with
+  `npx tauri icon public/icon.svg`.
+- **Own version number:** 0.1.0 in `package.json`, `Cargo.toml` and
+  `tauri.conf.json` (they were VueTorrent's 2.9.0 and ant-ui's 0.8.2). Keep the
+  three the same.
+- **Version check and updater** now point at `DavidMc0/AntTorrent`. With no
+  release, Settings says so.
+- **Secret scan:** gitleaks 8.30.1 over all of `main`'s history, its merge
+  commits and the current files. Every hit was a false positive: public
+  contract addresses and an updater public key.
+- **Checks:** `cargo test --lib` 27/27 (3 new), `npm test` 68/68,
+  `npm run build` clean. The devnet suite was not re-run, as the publish path
+  did not change.
+
 ## 2026-12-10 — download scripts fixed; ant-core 0.17.0 / ant-cli 0.5.0
 
 - **Why:** Autonomi's GitHub organisation is suspended, so
@@ -99,7 +127,7 @@ bind. Where older notes below cite "the resolved block in §6", look there.
     every holder without the CLI.
   - `multibatch` was not re-run.
 - **Found: AntTorrent and the official Autonomi app share
-  `%APPDATA%\autonomi\ant-gui`. NOT FIXED.**
+  `%APPDATA%\autonomi\ant-gui`. Fixed 2026-12-11.**
   - **Symptom:** "qbittorrent started but its WebUI did not become
     responsive", though qBittorrent is listening on 18080.
   - **Cause:** `qbit_webui_password` is missing from `config.toml`, while the
@@ -111,8 +139,7 @@ bind. Where older notes below cite "the resolved block in §6", look there.
 - **Licence (§9.7):** ant-ui gained MIT / Apache-2.0 files on 2026-08-07. That
   is after our fork point, and its README still says GPL-3.0; all three are
   GPL-3.0 compatible. Get a one-line confirmation from Autonomi.
-- **Also stale:** `updater_channel.rs` still points at ant-ui's GitHub
-  releases. Fix before any distributed build.
+- `updater_channel.rs` pointed at ant-ui's GitHub releases. Fixed 2026-12-11.
 
 ## 2026-11-16 — `multibatch` run, and the Merkle finding pinned down (no code changed)
 
@@ -1137,8 +1164,8 @@ Note there is also a separately installed `antd.exe` under
   was also down). Most likely a machine restart. Not restarted — it would
   re-take the build lock mid-phase. Restart it deliberately when wanted.
 
-- `deep-link` still registers the `autonomi://` scheme — collides with ant-ui if both are installed. Needs a decision.
-- Version skew: `0.8.2` in `tauri.conf.json` vs `2.9.0` in `package.json`.
+- ~~`deep-link` still registers the `autonomi://` scheme~~ Removed 2026-12-11.
+- ~~Version skew between `tauri.conf.json` and `package.json`~~ Fixed 2026-12-11: both 0.1.0.
 - `.env.development` still points the Vite dev proxy at qBittorrent port 8080. Harmless now that the adapter bypasses the proxy, but misleading.
 - **qBittorrent 5.2.3 is out** (2026-07-06); we are pinned to `release-5.2.2`
   in `scripts/download-sidecar-qbittorrent.ps1`. **Deliberately not bumped
