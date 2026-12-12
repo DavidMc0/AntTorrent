@@ -56,12 +56,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # `ant-core/Cargo.toml` at the `ant-cli-v0.5.0` tag on
 # gitlab.com/autonomi/ant-client, which declares version 0.17.0.
 #
-# `raw-chunks` is REQUIRED. Since 0.16 the calls that store caller-chosen bytes
-# as one unencrypted chunk (`prepare_chunk_payment`, `chunk_put_with_proof`) are
-# behind it, and the manifest and the beacons are such chunks (spec §4.1, §4.3).
-# Upstream describes the feature as for testing and debugging, so it could be
-# withdrawn: see docs/PROGRESS.md, 2026-12-10.
-ant-core = { version = "=0.17.0", features = ["raw-chunks"] }
+# No `raw-chunks` feature (owner decision 2026-12-12, spec §6.0 R0): raw
+# chunks are being deprecated, so the manifest and the beacons are stored as
+# ordinary public files. Do not turn it back on.
+ant-core = { version = "=0.17.0" }
 # MUST track the evmlib version ant-core resolves transitively (via
 # `ant-protocol`), currently 0.10.x for ant-core 0.17.0 (via ant-protocol
 # 6.0.0 — unchanged since ant-core 0.10). A mismatch does not
@@ -87,6 +85,8 @@ tokio-util = "0.7"
 sysinfo = { version = "0.32", default-features = false, features = ["system"] }
 bytes = "1"
 sha2 = "0.10"
+# Publish: checks the torrent's metadata against its v1 infohash (spec §6.0 R1).
+sha1 = "0.10"
 zip = "2"
 pbkdf2 = "0.12"
 rand = "0.8"

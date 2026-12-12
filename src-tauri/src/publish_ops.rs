@@ -1,5 +1,5 @@
 //! AntTorrent's Publish flow: store a completed torrent on Autonomi
-//! **publicly** as a hybrid manifest, plus the infohash beacon (spec §4.1,
+//! **publicly** as a hybrid manifest, plus the infohash beacons (spec §4.1,
 //! §4.3).
 //!
 //! AntTorrent only publishes — there is no private upload (owner decision
@@ -7,10 +7,15 @@
 //!
 //! **The format** (owner decision 2026-11-01): every file of at least
 //! `SPLIT_THRESHOLD` is published as its own public file; all smaller files
-//! go into one deterministic tar bundle; an ADR-0006 `.ant` manifest lists
-//! them and is stored as one raw chunk (a public file if it is too big for a
-//! chunk). **The manifest's address is the torrent's published address.** The
+//! go into one deterministic tar bundle, together with the torrent's
+//! tracker-less metadata (spec §6.0 R1); an ADR-0006 `.ant` manifest lists
+//! them. **The manifest's address is the torrent's published address.** The
 //! layout rules live in `publish_layout.rs`.
+//!
+//! **No raw chunks** (owner decision 2026-12-12, spec §6.0 R0): the manifest
+//! and the beacons are small public files like any other part. A beacon's
+//! address is computed locally by self-encrypting its known bytes, so anyone
+//! can look one up from an infohash alone (`check_beacon`).
 //!
 //! External signer only (WalletConnect, or the devnet key through the same
 //! code): `prepare_publish` encrypts and quotes every part and parks them; the
@@ -28,11 +33,12 @@ use crate::publish_layout::{
     available_memory, build_bundle, choose_payment_mode, estimated_chunks, plan_layout,
     wave_budget_chunks, PlannedFile, TorrentFile, BUNDLE_ENTRY, PATHS_VERSION,
 };
+use crate::torrent_metadata::{tracker_less, METADATA_DIR, METADATA_PATH};
 use ant_core::data::{
-    compute_address, finalize_batch_payment, Client, ContentRef, ExternalPaymentInfo,
-    FinalizeOutcome, FinalizeResume, Manifest, ManifestEntry, PaidChunk, PaymentIntent, PaymentMode,
-    PreparedChunk, PreparedUpload, TorrentReference, UploadEvent, Visibility, MAX_CHUNK_SIZE,
+    Client, ContentRef, ExternalPaymentInfo, FinalizeOutcome, FinalizeResume, Manifest, ManifestEntry,
+    PaymentIntent, PaymentMode, PreparedUpload, TorrentReference, UploadEvent, Visibility,
 };
+use base64::Engine as _;
 use bytes::Bytes;
 use evmlib::common::{Amount, QuoteHash, TxHash};
 use serde::{Deserialize, Serialize};
@@ -44,42 +50,39 @@ use tokio::sync::{mpsc, RwLock};
 /// Fixed marker appended to the infohash to form the beacon (spec §4.3).
 const BEACON_MARKER: &[u8] = b"ANTTORRENT_PIN_v1";
 
-/// Peers that must accept a raw chunk (beacon, manifest). Mirrors
-/// ant-protocol's `CLOSE_GROUP_MAJORITY` (7 / 2 + 1), which ant-core does not
-/// re-export.
-const CHUNK_QUORUM: usize = 4;
-
 /// Pending publishes older than this are garbage-collected (and their temp
 /// files removed). Matches `autonomi_ops::PENDING_UPLOAD_TTL`.
 const PENDING_PUBLISH_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 // ── State ──
 
-/// One public file upload within a publish: a stand-alone torrent file, the
-/// bundle, or (rarely) the manifest itself.
+/// What a part of a publish is: it decides the store order (entries, then
+/// the manifest, then the beacons) and what the UI lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PartKind {
+    /// A stand-alone torrent file, or the bundle.
+    Entry,
+    Manifest,
+    Beacon,
+}
+
+/// One public file upload within a publish.
 struct Part {
-    /// Entry path, or "manifest".
+    /// Entry path, "manifest", or "beacon v1" / "beacon v2".
     label: String,
+    kind: PartKind,
     prepared: PreparedUpload,
 }
 
-enum ManifestStore {
-    /// One raw chunk; `None` when that chunk already exists.
-    Chunk { prepared: Option<PreparedChunk> },
-    /// Too big for a chunk: the last `Part` is the manifest as a public file.
-    File,
-}
-
 pub struct PendingPublish {
-    /// Entries in manifest order, then the manifest file if `ManifestStore::File`.
+    /// Entries in manifest order, then the manifest, then the beacons.
     parts: Vec<Part>,
-    manifest: ManifestStore,
     manifest_address: [u8; 32],
-    /// Beacons still to store; one already on the network is left out.
-    beacons: Vec<PreparedChunk>,
-    /// Every beacon this torrent has (v1 then v2), stored or not.
+    /// Every beacon this torrent has (v1 then v2).
     beacon_addresses: Vec<[u8; 32]>,
-    /// The bundle and any manifest file; removed when the publish ends.
+    /// Beacons not on the network yet: the ones this publish will store.
+    beacons_new: usize,
+    /// The bundle and the manifest file; removed when the publish ends.
     temp_dir: PathBuf,
     created_at: std::time::Instant,
 }
@@ -120,6 +123,10 @@ pub struct PublishRequest {
     pub infohash_v1: Option<String>,
     /// 64-hex v2 infohash, if the torrent has one.
     pub infohash_v2: Option<String>,
+    /// qBittorrent's `torrents/export` for this torrent, base64. Stripped to
+    /// its tracker-less metadata and checked against the infohashes before
+    /// anything is prepared (spec §6.0 R1).
+    pub metadata: String,
 }
 
 #[derive(Serialize)]
@@ -140,8 +147,8 @@ pub struct PublishQuote {
     pub publish_id: String,
     /// "merkle" if any part pays by Merkle tree, else "wave-batch".
     pub payment_mode: String,
-    /// Every wave-batch payment — all wave-batch parts, the manifest chunk
-    /// and the beacons — paid together in one `payForQuotes` call.
+    /// Every wave-batch payment — all wave-batch parts, the manifest and the
+    /// beacons — paid together in one `payForQuotes` call.
     pub wave_payments: Vec<RawPayment>,
     /// Merkle batches of every Merkle part, in part order, one
     /// `payForMerkleTree` each. `confirm_publish` takes the winner hashes in
@@ -151,12 +158,13 @@ pub struct PublishQuote {
     pub wave_total_atto: String,
     /// The torrent's published address: the manifest's. Known before paying.
     pub address: String,
-    /// "chunk" (raw chunk at `address`) or "file" (public file at `address`).
-    pub manifest_storage: &'static str,
     /// One per infohash the torrent has: v1, then v2.
     pub beacon_addresses: Vec<String>,
+    /// Chunks of the entries and the manifest; the beacons are not counted.
     pub total_chunks: usize,
     pub already_stored: usize,
+    /// Size of the tracker-less metadata in the bundle, bytes.
+    pub metadata_bytes: usize,
     pub is_folder: bool,
     pub entries: Vec<EntrySummary>,
     pub paths_version: &'static str,
@@ -171,7 +179,6 @@ pub struct PublishResult {
     pub publish_id: String,
     /// The manifest's address.
     pub address: String,
-    pub manifest_storage: &'static str,
     pub beacon_addresses: Vec<String>,
     /// Beacons this publish stored. Fewer than `beacon_addresses` when some
     /// already existed (someone published this torrent before).
@@ -218,33 +225,18 @@ fn torrent_reference(infohash_v1: Option<&str>, infohash_v2: Option<&str>) -> Re
     Ok(reference)
 }
 
-/// Store a paid raw chunk on `CHUNK_QUORUM` of its quoted peers.
+/// A beacon's address: where its public data map lands, computed locally by
+/// self-encrypting the beacon bytes — no upload, no network. Self-encryption
+/// is deterministic, so every client computes the same address.
 ///
-/// ant-core's own close-group PUT is `pub(crate)`, so this repeats its
-/// essential behaviour with the public `chunk_put_with_proof`: every peer
-/// accepts the same proof, and we walk the ordered put-target list until a
-/// majority has stored it. Replace with a public ant-core API if one appears.
-async fn store_paid_chunk(client: &Client, paid: &PaidChunk) -> Result<(), String> {
-    let mut stored = 0usize;
-    let mut failures = Vec::new();
-    for (peer_id, addrs) in &paid.quoted_peers {
-        match client
-            .chunk_put_with_proof(paid.content.clone(), paid.proof_bytes.clone(), peer_id, addrs)
-            .await
-        {
-            Ok(_) => {
-                stored += 1;
-                if stored >= CHUNK_QUORUM {
-                    return Ok(());
-                }
-            }
-            Err(e) => failures.push(format!("{peer_id}: {e}")),
-        }
-    }
-    Err(format!(
-        "stored on {stored} peers, need {CHUNK_QUORUM} ({})",
-        failures.join("; ")
-    ))
+/// If a future self-encryption changes this, a lookup must try the old
+/// derivation as well as the new one (spec §6.0 R0).
+pub fn beacon_address(beacon: &[u8]) -> Result<[u8; 32], String> {
+    let encrypted = ant_core::browser::encrypt_public_file(beacon).map_err(|e| format!("beacon address: {e}"))?;
+    hex::decode(&encrypted.address)
+        .ok()
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| format!("beacon address: bad address {}", encrypted.address))
 }
 
 // ── Files on disk ──
@@ -380,6 +372,7 @@ async fn prepare_part(
     publish_id: &str,
     (part, parts): (usize, usize),
     label: String,
+    kind: PartKind,
     path: &Path,
     size: u64,
     budget_left: &mut usize,
@@ -394,13 +387,23 @@ async fn prepare_part(
     if prepared.data_map_address.is_none() {
         return Err(format!("ant-core returned no public address for \"{label}\""));
     }
-    Ok(Part { label, prepared })
+    Ok(Part { label, kind, prepared })
+}
+
+/// Encrypt and quote a small public file held in memory (a beacon).
+/// Wave-batch: ant-core's in-memory path has no Merkle, and a beacon is 4 chunks.
+async fn prepare_small(client: &Client, label: String, bytes: Vec<u8>) -> Result<Part, String> {
+    let prepared = client
+        .data_prepare_upload_with_visibility(Bytes::from(bytes), Visibility::Public)
+        .await
+        .map_err(|e| format!("Failed to prepare the {label}: {e}"))?;
+    Ok(Part { label, kind: PartKind::Beacon, prepared })
 }
 
 // ── Commands ──
 
 /// Lay the torrent out, then encrypt, quote and park every part, the
-/// manifest and the beacon. Returns everything the frontend needs to pay.
+/// manifest and the beacons. Returns everything the frontend needs to pay.
 /// Nothing is paid or stored yet.
 #[tauri::command]
 pub async fn prepare_publish(
@@ -409,9 +412,14 @@ pub async fn prepare_publish(
     publish: tauri::State<'_, PublishState>,
     request: PublishRequest,
 ) -> Result<PublishQuote, String> {
-    let beacons = beacon_bytes(request.infohash_v1.as_deref(), request.infohash_v2.as_deref())?;
-    let beacon_addresses: Vec<[u8; 32]> = beacons.iter().map(|b| compute_address(b)).collect();
-    let torrent = torrent_reference(request.infohash_v1.as_deref(), request.infohash_v2.as_deref())?;
+    let (v1, v2) = (request.infohash_v1.as_deref(), request.infohash_v2.as_deref());
+    let beacons = beacon_bytes(v1, v2)?;
+    let beacon_addresses = beacons.iter().map(|b| beacon_address(b)).collect::<Result<Vec<_>, _>>()?;
+    let torrent = torrent_reference(v1, v2)?;
+    let exported = base64::engine::general_purpose::STANDARD
+        .decode(request.metadata.trim())
+        .map_err(|e| format!("The exported .torrent is not valid base64: {e}"))?;
+    let metadata = tracker_less(&exported, v1, v2)?;
     let layout = plan_layout(&request.torrent_name, &request.files)?;
 
     let client_lock = autonomi.client.read().await;
@@ -423,8 +431,8 @@ pub async fn prepare_publish(
     // Sized once per publish from what the machine has free right now.
     let wave_budget = wave_budget_chunks(available_memory());
     let mut budget_left = wave_budget;
-    let prepared = prepare_all(&app, client, &request, &layout, torrent, beacons, &temp_dir, &mut budget_left).await;
-    let (parts, manifest, manifest_address, beacons) = match prepared {
+    let inputs = PrepareInputs { request: &request, layout: &layout, torrent, metadata: &metadata, beacons, beacon_addresses: &beacon_addresses };
+    let (parts, manifest_address) = match prepare_all(&app, client, inputs, &temp_dir, &mut budget_left).await {
         Ok(p) => p,
         Err(e) => {
             remove_temp(&temp_dir);
@@ -437,10 +445,17 @@ pub async fn prepare_publish(
     let mut wave_payments = Vec::new();
     let mut wave_total = Amount::ZERO;
     let mut merkle_batches = Vec::new();
-    let (mut total_chunks, mut already_stored) = (0, 0);
+    let (mut total_chunks, mut already_stored, mut beacons_new) = (0, 0, 0);
     for part in &parts {
-        total_chunks += part.prepared.total_chunks;
-        already_stored += part.prepared.already_stored_addresses.len();
+        // Beacons are not counted in `total_chunks` / `already_stored` (they
+        // never were), so chunk figures stay comparable across devnet runs.
+        if part.kind == PartKind::Beacon {
+            let stored = part.prepared.data_map_address.is_some_and(|a| part.prepared.already_stored_addresses.contains(&a));
+            beacons_new += usize::from(!stored);
+        } else {
+            total_chunks += part.prepared.total_chunks;
+            already_stored += part.prepared.already_stored_addresses.len();
+        }
         match &part.prepared.payment_info {
             ExternalPaymentInfo::WaveBatch { payment_intent, .. } => {
                 wave_payments.extend(raw_payments(payment_intent));
@@ -451,37 +466,18 @@ pub async fn prepare_publish(
             }
         }
     }
-    let manifest_storage = match &manifest {
-        ManifestStore::Chunk { prepared, .. } => {
-            total_chunks += 1;
-            match prepared {
-                Some(chunk) => {
-                    let intent = PaymentIntent::from_prepared_chunks(std::slice::from_ref(chunk));
-                    wave_payments.extend(raw_payments(&intent));
-                    wave_total += intent.total_amount;
-                }
-                None => already_stored += 1,
-            }
-            "chunk"
-        }
-        ManifestStore::File => "file",
-    };
-    // Beacons are not counted in `total_chunks` / `already_stored` (they
-    // never were), so chunk figures stay comparable across devnet runs.
-    let beacon_intent = PaymentIntent::from_prepared_chunks(&beacons);
-    wave_payments.extend(raw_payments(&beacon_intent));
-    wave_total += beacon_intent.total_amount;
 
-    let bundled = layout.files.iter().filter(|f| !f.standalone()).count();
+    // The bundle holds the small files plus the metadata (spec §6.0 R1).
+    let bundled = layout.files.iter().filter(|f| !f.standalone()).count() + 1;
     let entries = parts
         .iter()
-        .filter(|p| p.label != "manifest")
+        .filter(|p| p.kind == PartKind::Entry)
         .map(|p| {
             let is_bundle = p.label == BUNDLE_ENTRY;
             EntrySummary {
                 path: p.label.clone(),
                 size: if is_bundle {
-                    layout.files.iter().filter(|f| !f.standalone()).map(|f| f.size).sum()
+                    layout.files.iter().filter(|f| !f.standalone()).map(|f| f.size).sum::<u64>() + metadata.len() as u64
                 } else {
                     layout.files.iter().find(|f| f.entry_path == p.label).map_or(0, |f| f.size)
                 },
@@ -500,10 +496,10 @@ pub async fn prepare_publish(
         merkle_batches,
         wave_total_atto: wave_total.to_string(),
         address: hex_addr(&manifest_address),
-        manifest_storage,
         beacon_addresses: beacon_addresses.iter().map(hex_addr).collect(),
         total_chunks,
         already_stored,
+        metadata_bytes: metadata.len(),
         is_folder: layout.files.len() > 1,
         entries,
         paths_version: PATHS_VERSION,
@@ -515,10 +511,9 @@ pub async fn prepare_publish(
         request.publish_id,
         PendingPublish {
             parts,
-            manifest,
             manifest_address,
-            beacons,
             beacon_addresses,
+            beacons_new,
             temp_dir,
             created_at: std::time::Instant::now(),
         },
@@ -526,68 +521,67 @@ pub async fn prepare_publish(
     Ok(quote)
 }
 
-type Prepared = (Vec<Part>, ManifestStore, [u8; 32], Vec<PreparedChunk>);
+/// What `prepare_all` lays out and quotes.
+struct PrepareInputs<'a> {
+    request: &'a PublishRequest,
+    layout: &'a crate::publish_layout::Layout,
+    torrent: TorrentReference,
+    /// The tracker-less metadata, already checked against the infohashes.
+    metadata: &'a [u8],
+    beacons: Vec<Vec<u8>>,
+    /// Computed locally from `beacons`; each prepared beacon must match.
+    beacon_addresses: &'a [[u8; 32]],
+}
 
 /// The fallible middle of `prepare_publish`: everything that touches disk
 /// and network, so the caller can clean up the temp dir on any failure.
-#[allow(clippy::too_many_arguments)]
+/// Returns the parts in store order and the manifest's address.
 async fn prepare_all(
     app: &AppHandle,
     client: &Client,
-    request: &PublishRequest,
-    layout: &crate::publish_layout::Layout,
-    torrent: TorrentReference,
-    beacons: Vec<Vec<u8>>,
+    inputs: PrepareInputs<'_>,
     temp_dir: &Path,
     budget_left: &mut usize,
-) -> Result<Prepared, String> {
+) -> Result<(Vec<Part>, [u8; 32]), String> {
+    let PrepareInputs { request, layout, torrent, metadata, beacons, beacon_addresses } = inputs;
     let located = locate_files(Path::new(&request.save_path), &layout.files)?;
     let (standalone, small): (Vec<_>, Vec<_>) = located.into_iter().partition(|(f, _)| f.standalone());
 
-    // Parts in manifest order: stand-alone files by entry path, then the bundle.
+    // Parts in manifest order: stand-alone files by entry path, then the
+    // bundle. Every publish has a bundle, since it always holds the metadata.
     let mut uploads: Vec<(String, PathBuf, u64)> = standalone
         .iter()
         .map(|(f, disk)| (f.entry_path.clone(), disk.clone(), f.size))
         .collect();
     uploads.sort_by(|a, b| a.0.cmp(&b.0));
-    if !small.is_empty() {
-        let bundle_path = temp_dir.join("bundle.tar");
-        let (sources, dest) = (small.iter().map(|(f, p)| ((*f).clone(), p.clone())).collect::<Vec<_>>(), bundle_path.clone());
+    let bundle_path = temp_dir.join("bundle.tar");
+    {
+        let sources = small.iter().map(|(f, p)| ((*f).clone(), p.clone())).collect::<Vec<_>>();
+        let (metadata, dest) = (metadata.to_vec(), bundle_path.clone());
         tokio::task::spawn_blocking(move || {
             let refs: Vec<(&PlannedFile, PathBuf)> = sources.iter().map(|(f, p)| (f, p.clone())).collect();
-            build_bundle(&refs, &dest)
+            build_bundle(&refs, &[(METADATA_PATH, metadata.as_slice())], &dest)
         })
         .await
         .map_err(|e| format!("bundle task failed: {e}"))??;
-        let size = std::fs::metadata(&bundle_path).map_err(|e| format!("bundle: {e}"))?.len();
-        uploads.push((BUNDLE_ENTRY.to_string(), bundle_path, size));
     }
+    let bundle_size = std::fs::metadata(&bundle_path).map_err(|e| format!("bundle: {e}"))?.len();
+    uploads.push((BUNDLE_ENTRY.to_string(), bundle_path, bundle_size));
 
-    let parts_total = uploads.len() + 1;
+    let parts_total = uploads.len() + 1 + beacons.len();
     let mut parts = Vec::with_capacity(parts_total);
-    for (i, (label, path, size)) in uploads.into_iter().enumerate() {
-        parts.push(prepare_part(app, client, &request.publish_id, (i, parts_total), label, &path, size, budget_left).await?);
+    for (i, (label, path, size)) in uploads.iter().enumerate() {
+        parts.push(prepare_part(app, client, &request.publish_id, (i, parts_total), label.clone(), PartKind::Entry, path, *size, budget_left).await?);
     }
 
     // The manifest: one Public entry per part, with the hashes ant-core
     // computed while encrypting.
     let mut manifest = Manifest::new(layout.name.clone());
     manifest.torrent = Some(torrent);
-    for part in &parts {
-        let size = std::fs::metadata(if part.label == BUNDLE_ENTRY {
-            temp_dir.join("bundle.tar")
-        } else {
-            standalone
-                .iter()
-                .find(|(f, _)| f.entry_path == part.label)
-                .map(|(_, p)| p.clone())
-                .ok_or("bug: part without a file")?
-        })
-        .map(|m| m.len())
-        .ok();
+    for (part, (_, _, size)) in parts.iter().zip(&uploads) {
         manifest.entries.push(ManifestEntry {
             path: Some(part.label.clone()),
-            size,
+            size: Some(*size),
             sha256: Some(part.prepared.sha256),
             source: ContentRef::Public {
                 address: part.prepared.data_map_address.ok_or("bug: no public address")?,
@@ -595,51 +589,49 @@ async fn prepare_all(
         });
     }
     let bytes = manifest.encode().map_err(|e| format!("Could not build the manifest: {e}"))?;
+    let path = temp_dir.join("manifest.ant");
+    std::fs::write(&path, &bytes).map_err(|e| format!("manifest: {e}"))?;
+    let manifest_part = prepare_part(
+        app,
+        client,
+        &request.publish_id,
+        (uploads.len(), parts_total),
+        "manifest".into(),
+        PartKind::Manifest,
+        &path,
+        bytes.len() as u64,
+        budget_left,
+    )
+    .await?;
+    let manifest_address = manifest_part.prepared.data_map_address.ok_or("bug: no public address")?;
+    parts.push(manifest_part);
 
-    let (manifest_store, manifest_address) = if bytes.len() <= MAX_CHUNK_SIZE {
-        let content = Bytes::from(bytes);
-        let address = compute_address(&content);
-        let prepared = client
-            .prepare_chunk_payment(content)
-            .await
-            .map_err(|e| format!("Failed to quote the manifest: {e}"))?;
-        (ManifestStore::Chunk { prepared }, address)
-    } else {
-        let path = temp_dir.join("manifest.ant");
-        std::fs::write(&path, &bytes).map_err(|e| format!("manifest: {e}"))?;
-        let part = prepare_part(
-            app,
-            client,
-            &request.publish_id,
-            (parts_total - 1, parts_total),
-            "manifest".into(),
-            &path,
-            bytes.len() as u64,
-            budget_left,
-        )
-        .await?;
-        let address = part.prepared.data_map_address.ok_or("bug: no public address")?;
+    for ((beacon, expected), name) in beacons.into_iter().zip(beacon_addresses).zip(beacon_labels(request)) {
+        let part = prepare_small(client, name, beacon).await?;
+        // The address anyone computes from the infohash must be where it lands.
+        if part.prepared.data_map_address.as_ref() != Some(expected) {
+            return Err(format!("bug: the {} would not land at its computed address", part.label));
+        }
         parts.push(part);
-        (ManifestStore::File, address)
-    };
-
-    let mut to_store = Vec::with_capacity(beacons.len());
-    for beacon in beacons {
-        let prepared = client
-            .prepare_chunk_payment(Bytes::from(beacon))
-            .await
-            .map_err(|e| format!("Failed to quote beacon: {e}"))?;
-        to_store.extend(prepared);
     }
 
-    Ok((parts, manifest_store, manifest_address, to_store))
+    Ok((parts, manifest_address))
+}
+
+/// Labels for `beacon_bytes`' output, in the same order.
+fn beacon_labels(request: &PublishRequest) -> Vec<String> {
+    [(request.infohash_v1.as_deref(), "beacon v1"), (request.infohash_v2.as_deref(), "beacon v2")]
+        .into_iter()
+        .filter(|(h, _)| non_empty(*h).is_some())
+        .map(|(_, l)| l.to_string())
+        .collect()
 }
 
 // ── Storing a paid publish ──
 //
 // Payment happens in the frontend; everything from here on stores what was
 // paid for. A store that falls short (a part whose close group is briefly
-// unreachable, a raw chunk short of quorum) is **not** a failure of the
+// unreachable) is **not** a failure of the
 // publish: the payment material is kept, retried a couple of times, and if
 // still short the publish is parked as *stalled* so `resume_publish` can
 // finish it later against the same payment — no re-quote, no second
@@ -666,22 +658,22 @@ enum PartWork {
 struct PartJob {
     index: usize,
     label: String,
+    kind: PartKind,
     expected: Option<[u8; 32]>,
     work: PartWork,
 }
 
-/// Everything a paid publish still has to store, in order: parts, then the
-/// manifest chunk, then the beacons. Items are removed as they store.
+/// Everything a paid publish still has to store, in order: the entries, then
+/// the manifest, then the beacons. Parts are removed as they store.
 pub struct StoreJob {
     parts: std::collections::VecDeque<PartJob>,
     parts_total: usize,
     tx_map: HashMap<QuoteHash, TxHash>,
-    manifest: Option<PaidChunk>,
-    manifest_storage: &'static str,
     manifest_address: [u8; 32],
-    beacons: Vec<PaidChunk>,
     beacon_addresses: Vec<[u8; 32]>,
-    beacons_stored: usize,
+    /// Beacons this publish stores (the rest were already on the network).
+    beacons_new: usize,
+    /// Chunks of the entries and the manifest; beacons are not counted.
     chunks_stored: usize,
     total_chunks: usize,
     temp_dir: PathBuf,
@@ -704,8 +696,8 @@ enum StoreError {
 }
 
 /// Test hook, debug builds only: with `ANTTORRENT_FAULT_STALL_ONCE=1` set, the
-/// first publish of the session stalls after its parts are stored (before the
-/// manifest), so the stall → resume path can be exercised on a devnet.
+/// first publish of the session stalls after its entries are stored (before
+/// the manifest), so the stall → resume path can be exercised on a devnet.
 fn inject_stall_once() -> bool {
     #[cfg(debug_assertions)]
     {
@@ -717,26 +709,15 @@ fn inject_stall_once() -> bool {
     false
 }
 
-/// Store a paid raw chunk, retrying the quorum walk a few times.
-async fn store_paid_chunk_retrying(client: &Client, paid: &PaidChunk) -> Result<(), String> {
-    let mut last = String::new();
-    for attempt in 0..=AUTO_RESUME_ATTEMPTS {
-        if attempt > 0 {
-            tokio::time::sleep(resume_backoff(attempt)).await;
-        }
-        match store_paid_chunk(client, paid).await {
-            Ok(()) => return Ok(()),
-            Err(e) => last = e,
-        }
-    }
-    Err(last)
-}
-
 /// Drive a job as far as it will go. On `Stalled` the job holds exactly the
 /// work that remains.
 async fn run_store_job(app: &AppHandle, client: &Client, publish_id: &str, job: &mut StoreJob) -> Result<(), StoreError> {
     while let Some(part) = job.parts.pop_front() {
-        let PartJob { index, label, expected, work } = part;
+        if part.kind != PartKind::Entry && inject_stall_once() {
+            job.parts.push_front(part);
+            return Err(StoreError::Stalled("Injected stall (ANTTORRENT_FAULT_STALL_ONCE) — retry to finish.".into()));
+        }
+        let PartJob { index, label, kind, expected, work } = part;
         let progress = || Some(spawn_progress(app.clone(), publish_id.to_string(), index, job.parts_total));
         let fatal = |e: ant_core::data::Error| {
             StoreError::Fatal(format!("Publishing failed at \"{label}\" — your payment may have been taken. {e}"))
@@ -756,11 +737,16 @@ async fn run_store_job(app: &AppHandle, client: &Client, publish_id: &str, job: 
                 FinalizeOutcome::Complete(r) => break r,
                 FinalizeOutcome::Partial { result, resume } => {
                     if attempt == AUTO_RESUME_ATTEMPTS {
+                        let done = match kind {
+                            PartKind::Entry => "",
+                            PartKind::Manifest => "Files published, but the manifest is not fully stored. ",
+                            PartKind::Beacon => "Content published, but a beacon is not fully stored. ",
+                        };
                         let message = format!(
-                            "\"{label}\": {} of {} chunks stored. Your payment is kept — retry to store the rest at no extra cost.",
+                            "{done}\"{label}\": {} of {} chunks stored. Your payment is kept — retry to store the rest at no extra cost.",
                             result.chunks_stored, result.total_chunks
                         );
-                        job.parts.push_front(PartJob { index, label, expected, work: PartWork::Resume(resume) });
+                        job.parts.push_front(PartJob { index, label, kind, expected, work: PartWork::Resume(resume) });
                         return Err(StoreError::Stalled(message));
                     }
                     attempt += 1;
@@ -777,27 +763,10 @@ async fn run_store_job(app: &AppHandle, client: &Client, publish_id: &str, job: 
         if uploaded.data_map_address != expected {
             return Err(StoreError::Fatal(format!("\"{label}\" stored at a different address than quoted")));
         }
-        job.chunks_stored += uploaded.chunks_stored;
-        job.total_chunks += uploaded.total_chunks;
-    }
-
-    if inject_stall_once() {
-        return Err(StoreError::Stalled("Injected stall (ANTTORRENT_FAULT_STALL_ONCE) — retry to finish.".into()));
-    }
-    if let Some(manifest) = &job.manifest {
-        store_paid_chunk_retrying(client, manifest).await.map_err(|e| {
-            StoreError::Stalled(format!("Files published, but storing the manifest fell short — retry to finish. {e}"))
-        })?;
-        job.manifest = None;
-        job.chunks_stored += 1;
-    }
-
-    while let Some(beacon) = job.beacons.first() {
-        store_paid_chunk_retrying(client, beacon).await.map_err(|e| {
-            StoreError::Stalled(format!("Content published, but storing the beacon fell short — retry to finish. {e}"))
-        })?;
-        job.beacons.remove(0);
-        job.beacons_stored += 1;
+        if kind != PartKind::Beacon {
+            job.chunks_stored += uploaded.chunks_stored;
+            job.total_chunks += uploaded.total_chunks;
+        }
     }
     Ok(())
 }
@@ -824,9 +793,8 @@ async fn finish_store_job(
             Ok(ConfirmOutcome::Complete(PublishResult {
                 publish_id,
                 address: hex_addr(&job.manifest_address),
-                manifest_storage: job.manifest_storage,
                 beacon_addresses: job.beacon_addresses.iter().map(hex_addr).collect(),
-                beacons_stored: job.beacons_stored,
+                beacons_stored: job.beacons_new,
                 chunks_stored: job.chunks_stored,
                 total_chunks: job.total_chunks,
             }))
@@ -863,7 +831,7 @@ pub async fn confirm_publish(
         .await
         .remove(&publish_id)
         .ok_or("This publish has expired or was already confirmed — start again")?;
-    let PendingPublish { parts, manifest, manifest_address, beacons, beacon_addresses, temp_dir, .. } = pending;
+    let PendingPublish { parts, manifest_address, beacon_addresses, beacons_new, temp_dir, .. } = pending;
 
     let job = (|| {
         let tx_map = parse_tx_hashes(&tx_hashes)?;
@@ -872,7 +840,7 @@ pub async fn confirm_publish(
         let parts = parts
             .into_iter()
             .enumerate()
-            .map(|(index, Part { label, prepared })| {
+            .map(|(index, Part { label, kind, prepared })| {
                 let expected = prepared.data_map_address;
                 let work = match &prepared.payment_info {
                     ExternalPaymentInfo::WaveBatch { .. } => PartWork::Wave(prepared),
@@ -881,32 +849,18 @@ pub async fn confirm_publish(
                         PartWork::Merkle(prepared, mine)
                     }
                 };
-                PartJob { index, label, expected, work }
+                PartJob { index, label, kind, expected, work }
             })
             .collect();
-        // Turn the raw chunks' quotes into paid chunks now: the proofs come
-        // from the transaction hashes, which a resume would not have.
-        let pay = |chunks: Vec<PreparedChunk>| {
-            finalize_batch_payment(chunks, &tx_map).map_err(|e| format!("payment not found: {e}"))
-        };
-        let (manifest_storage, manifest, total_chunks) = match manifest {
-            ManifestStore::Chunk { prepared: Some(chunk) } => ("chunk", pay(vec![chunk])?.pop(), 1),
-            ManifestStore::Chunk { prepared: None } => ("chunk", None, 1),
-            ManifestStore::File => ("file", None, 0),
-        };
-        let beacons = pay(beacons)?;
         Ok::<_, String>(StoreJob {
             parts,
             parts_total,
             tx_map,
-            manifest,
-            manifest_storage,
             manifest_address,
-            beacons,
             beacon_addresses,
-            beacons_stored: 0,
+            beacons_new,
             chunks_stored: 0,
-            total_chunks,
+            total_chunks: 0,
             temp_dir: temp_dir.clone(),
         })
     })();
@@ -955,56 +909,43 @@ pub async fn cancel_publish(publish: tauri::State<'_, PublishState>, publish_id:
 pub struct RetrieveResult {
     /// Manifest entries written (stand-alone files, plus the bundle).
     pub entries_written: usize,
-    /// Files unpacked from the bundle.
+    /// Torrent files unpacked from the bundle.
     pub bundle_files: usize,
     /// One line per entry that failed; nothing is left at its target.
     pub failed: Vec<String>,
+    /// The torrent's tracker-less metadata from the bundle, base64; `None`
+    /// for a publish without it. Never written into `dest_dir`.
+    pub metadata: Option<String>,
 }
 
 /// Fetch a publish by its manifest address and lay it out under `dest_dir`:
 /// every entry through ant-core's `extract_manifest` (portable-path and
 /// containment checks, SHA-256 verified), then the bundle unpacked in place
-/// and removed. The result is the torrent's files under their entry paths.
+/// and removed. The result is the torrent's files under their entry paths;
+/// the bundle's `.anttorrent/` files are returned, not written.
 ///
-/// The basis of spec §3.6's retrieve flow. Not yet wired into the UI, and it
-/// does not yet verify against the torrent's piece hashes (§4.3) — that comes
-/// with retrieval proper.
+/// The basis of spec §3.6's retrieve flow. Not yet wired into the UI, and
+/// nothing here checks the metadata against an infohash: R7's caller must,
+/// before trusting it, and then let qBittorrent recheck every piece.
 #[tauri::command]
 pub async fn retrieve_publish(
     autonomi: tauri::State<'_, AutonomiState>,
     address: String,
-    manifest_storage: String,
     dest_dir: String,
 ) -> Result<RetrieveResult, String> {
-    let addr: [u8; 32] = hex::decode(address.trim().trim_start_matches("0x"))
-        .ok()
-        .and_then(|b| b.try_into().ok())
-        .ok_or("Address must be 64 hex characters")?;
+    let addr = parse_address(&address)?;
 
     let client_lock = autonomi.client.read().await;
     let client = client_lock.as_ref().ok_or("Not connected to Autonomi")?;
 
-    let bytes = match manifest_storage.as_str() {
-        "chunk" => {
-            client
-                .chunk_get(&addr)
-                .await
-                .map_err(|e| format!("Could not fetch the manifest: {e}"))?
-                .ok_or("No manifest at that address")?
-                .content
-        }
-        "file" => {
-            let data_map = client
-                .data_map_fetch(&addr)
-                .await
-                .map_err(|e| format!("No manifest at that address: {e}"))?;
-            client
-                .data_download(&data_map)
-                .await
-                .map_err(|e| format!("Could not fetch the manifest: {e}"))?
-        }
-        other => return Err(format!("unknown manifest storage {other:?}")),
-    };
+    let data_map = client
+        .data_map_fetch(&addr)
+        .await
+        .map_err(|e| format!("No manifest at that address: {e}"))?;
+    let bytes = client
+        .data_download(&data_map)
+        .await
+        .map_err(|e| format!("Could not fetch the manifest: {e}"))?;
     let manifest = Manifest::decode(&bytes).map_err(|e| format!("Not an AntTorrent manifest: {e}"))?;
 
     let dest = PathBuf::from(&dest_dir);
@@ -1035,29 +976,79 @@ pub async fn retrieve_publish(
     }
 
     let bundle = dest.join(BUNDLE_ENTRY);
-    let bundle_files = if bundle.is_file() {
-        tokio::task::spawn_blocking(move || -> Result<usize, String> {
-            let file = std::fs::File::open(&bundle).map_err(|e| format!("bundle: {e}"))?;
-            let mut archive = tar::Archive::new(file);
-            let mut count = 0;
-            // `unpack_in` refuses absolute paths and `..`, so an entry can
-            // never land outside `dest`.
-            for entry in archive.entries().map_err(|e| format!("bundle: {e}"))? {
-                let mut entry = entry.map_err(|e| format!("bundle: {e}"))?;
-                if entry.unpack_in(&dest).map_err(|e| format!("bundle: {e}"))? {
-                    count += 1;
-                }
-            }
-            std::fs::remove_file(&bundle).map_err(|e| format!("bundle: {e}"))?;
-            Ok(count)
-        })
-        .await
-        .map_err(|e| format!("bundle task failed: {e}"))??
+    let (bundle_files, metadata) = if bundle.is_file() {
+        tokio::task::spawn_blocking(move || unpack_bundle(&bundle, &dest))
+            .await
+            .map_err(|e| format!("bundle task failed: {e}"))??
     } else {
-        0
+        (0, None)
     };
 
-    Ok(RetrieveResult { entries_written, bundle_files, failed })
+    Ok(RetrieveResult {
+        entries_written,
+        bundle_files,
+        failed,
+        metadata: metadata.map(|m| base64::engine::general_purpose::STANDARD.encode(m)),
+    })
+}
+
+/// Unpack a retrieved bundle into `dest` and remove it. Torrent files are
+/// written; the metadata is returned instead, and any other `.anttorrent/`
+/// file is skipped. Returns the torrent files written and the metadata.
+fn unpack_bundle(bundle: &Path, dest: &Path) -> Result<(usize, Option<Vec<u8>>), String> {
+    use std::io::Read;
+    let file = std::fs::File::open(bundle).map_err(|e| format!("bundle: {e}"))?;
+    let mut archive = tar::Archive::new(file);
+    let (mut count, mut metadata) = (0, None);
+    for entry in archive.entries().map_err(|e| format!("bundle: {e}"))? {
+        let mut entry = entry.map_err(|e| format!("bundle: {e}"))?;
+        let path = entry.path().map_err(|e| format!("bundle: {e}"))?.to_string_lossy().replace('\\', "/");
+        if path == METADATA_PATH {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).map_err(|e| format!("bundle: {e}"))?;
+            metadata = Some(bytes);
+            continue;
+        }
+        if path.split('/').next() == Some(METADATA_DIR) {
+            continue;
+        }
+        // `unpack_in` refuses absolute paths and `..`, so an entry can never
+        // land outside `dest`.
+        if entry.unpack_in(dest).map_err(|e| format!("bundle: {e}"))? {
+            count += 1;
+        }
+    }
+    std::fs::remove_file(bundle).map_err(|e| format!("bundle: {e}"))?;
+    Ok((count, metadata))
+}
+
+/// Whether a torrent is on Autonomi: looks for its beacon at the address
+/// computed from the infohash (40 hex for v1, 64 for v2). One existence
+/// probe, no download. "available" or "not_pinned" (spec §4.3).
+///
+/// A beacon says only that someone published this infohash; it carries no
+/// address. Lives here, beside `beacon_bytes`, until discovery_ops.rs exists.
+#[tauri::command]
+pub async fn check_beacon(autonomi: tauri::State<'_, AutonomiState>, infohash: String) -> Result<&'static str, String> {
+    let hash = infohash.trim();
+    let beacon = match hash.len() {
+        40 => beacon_bytes(Some(hash), None)?,
+        64 => beacon_bytes(None, Some(hash))?,
+        _ => return Err("An infohash is 40 (v1) or 64 (v2) hex characters".into()),
+    }
+    .remove(0);
+    let address = beacon_address(&beacon)?;
+    let client_lock = autonomi.client.read().await;
+    let client = client_lock.as_ref().ok_or("Not connected to Autonomi")?;
+    let exists = client.chunk_exists(&address).await.map_err(|e| format!("Could not check Autonomi: {e}"))?;
+    Ok(if exists { "available" } else { "not_pinned" })
+}
+
+fn parse_address(address: &str) -> Result<[u8; 32], String> {
+    hex::decode(address.trim().trim_start_matches("0x"))
+        .ok()
+        .and_then(|b| b.try_into().ok())
+        .ok_or_else(|| "Address must be 64 hex characters".into())
 }
 
 fn parse_tx_hashes(tx_hashes: &HashMap<String, String>) -> Result<HashMap<QuoteHash, TxHash>, String> {
@@ -1092,17 +1083,20 @@ mod tests {
         assert_eq!(&b[20..], BEACON_MARKER);
     }
 
-    /// The Phase 1.5 mainnet test (June 2026): this exact 37-byte beacon was
-    /// stored with `ant chunk put` and landed at this address. Pins beacon
-    /// addressing across ant-core upgrades.
+    /// Beacons are public files since 2026-12-12 (spec §6.0 R0), and their
+    /// address is self-encryption's, computed locally. Pinned so an ant-core
+    /// or self_encryption upgrade that moves it fails here, not silently on
+    /// the network: if it does, lookups must try the old address too.
     #[test]
-    fn beacon_address_matches_phase_1_5_mainnet_chunk() {
+    fn beacon_address_is_pinned() {
         let beacon = beacon_bytes(Some(&"00".repeat(20)), None).unwrap().remove(0);
-        assert_eq!(
-            hex::encode(compute_address(&beacon)),
-            "af5065e49b30e288e8e5b191f389f685f499f751e8854590f4c5f9e36fbf7ffc"
-        );
+        assert_eq!(hex::encode(beacon_address(&beacon).unwrap()), PINNED_V1_ZERO_BEACON);
+        // Distinct infohashes, distinct addresses.
+        let other = beacon_bytes(Some(&"01".repeat(20)), None).unwrap().remove(0);
+        assert_ne!(beacon_address(&other).unwrap(), beacon_address(&beacon).unwrap());
     }
+
+    const PINNED_V1_ZERO_BEACON: &str = "8eec0bbd46d2d64a4d2df62e7cca2a37ff5e1b65ef764895160c991007afb364";
 
     #[test]
     fn hybrid_gets_both_beacons_v1_first() {

@@ -94,8 +94,10 @@ must not be built. Read it only when you need that detail.
   user-facing copy says "Published" / "Publishing".
 - **Every publish is a hybrid manifest** (owner decision, 2026-11-01,
   superseding tar-only; spec §4.1):
-  - It is an ADR-0006 `.ant` manifest stored as one raw chunk, whose address
-    is the torrent's address.
+  - It is an ADR-0006 `.ant` manifest stored as a public file, whose
+    address is the torrent's address (see "No raw chunks" below).
+  - The bundle always carries the torrent's tracker-less metadata at
+    `.anttorrent/metadata.torrent` (spec §6.0 R1, `torrent_metadata.rs`).
   - Files ≥ 128 MiB are published individually; the rest go into one
     deterministic tar bundle. `publish_ops.rs` packs sorted entries with
     fixed mode/mtime/uid. Symlinks are refused.
@@ -195,10 +197,12 @@ every archive against a SHA-256. To find the current pair: the latest
 security fixes are often lockfile-only: read the ant-client CHANGELOG's
 "Security" entries and `cargo update` those crates here too.
 
-**`ant-core` needs the `raw-chunks` feature.** Since 0.16 it gates
-`prepare_chunk_payment` and `chunk_put_with_proof`, which store our manifest and
-beacons. Upstream describes it as for testing and debugging only, so confirm
-they will keep supporting it before the first mainnet publish.
+**No raw chunks (owner decision, 2026-12-12; spec §6.0 R0).** Autonomi has
+confirmed that raw chunks are being deprecated. AntTorrent stores nothing as a
+raw chunk: the manifest, beacons and certificates are all public files. A
+beacon's address is computed locally by self-encrypting its known bytes
+(`beacon_address` in `publish_ops.rs`). Built 2026-12-12; `Cargo.toml` no
+longer enables `raw-chunks`. Never turn it back on.
 
 **Release builds of `ant` have no `ant chunk` command since 0.4.0.** For holder
 surveys and beacon reads, use the 0.3.13 binary from
@@ -341,7 +345,7 @@ key can finalise it at `u64::MAX`, a permanent hijack.
 ## Certificate handling — do not deviate
 
 The pin certificate is ALWAYS uploaded as a separate standalone chunk AFTER the
-main content upload completes, via `chunk_put`. Never bundled into the content
+main content upload completes, as a public file (not `chunk_put`: spec §6.0 R0). Never bundled into the content
 directory. There is exactly one certificate per pin. Applies throughout
 Phases 4–9. Certificate construction lands in Phase 9b, not Phase 6.
 

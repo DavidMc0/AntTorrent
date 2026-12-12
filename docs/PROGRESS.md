@@ -9,15 +9,45 @@ branch `main` · Phase 6 work in progress · spec **v1.3**
 ## Start here next session
 
 **2026-12-10: on ant-core 0.17.0 / ant-cli 0.5.0, devnet suite re-run** (entry
-below). Before R1 and mainnet acceptance, one thing needs attention:
-**ask Autonomi about `raw-chunks`.** Our manifest and beacons now depend on a
-feature they describe as for testing and debugging.
+below).
+
+**2026-12-12: no raw chunks (spec §6.0 R0, owner decision).** Autonomi
+confirmed that raw chunks are being deprecated. The manifest,
+beacons and certificates become public files, about 4 chunks each instead of 1.
+A beacon's address is still computed locally, by self-encrypting its known bytes.
+
+**2026-12-12: R0 and R1 built; devnet suite green** on 10 nodes (small,
+folder, medium, mixed, large, hybrid). Details in spec §6.0 "As built". In short:
+- **No raw chunks:** the `raw-chunks` feature is gone. The manifest and the
+  beacons are public files, 4 chunks each.
+- **Metadata:** every publish carries the torrent's tracker-less metadata in
+  its bundle, checked against the infohash.
+- **Suite checks:** the metadata comes back from retrieval and stays out of
+  the files, `check_beacon` finds every beacon from its infohash and does not
+  find a random one, and nothing is due on re-prepare.
+- **Paths:** `anttorrent-paths-v1` now also reserves the bundle's
+  `.anttorrent` directory. It stays v1, because nothing has been published on
+  mainnet.
+- **Not run:** `merkle` and `multibatch` need the 25-node devnet.
+- **Next:** mainnet acceptance, then Phase 6.5.
 
 **Owner's goal (2026-12-10): get the repo ready to be public**, then show it to
 the author of [Pikatto](https://github.com/Dry-Leaf/pikatto), a web catalogue of
 torrents stored on Autonomi that also uses `.ant` manifests with infohashes.
-Compare manifest formats with them **before R1 fixes ours**: Pikatto expects one
-address that streams a single v1 file, which our bundled publishes are not.
+Pikatto expects one address that streams a single v1 file, which our bundled
+publishes are not.
+
+**2026-12-12, owner decision: don't wait on agreeing formats.** While AntTorrent
+is in testing its formats can still change, so R0/R1 go ahead on our own design.
+Agreed formats are still worth having, and worth raising with Pikatto and any
+other Autonomi torrent app as the conversations continue:
+- **The manifest format** (`.ant` contents, where the `.torrent` metadata sits):
+  if it matches, each app can list and open the other's publishes.
+- **The magnet extension** (`x.as=<manifest address>`): if it matches, one
+  share link works in any torrent client and in every Autonomi torrent app.
+
+Changing either after mainnet publishes exist would orphan those publishes, so
+agree them before mainnet if possible.
 
 **Set up on 2026-12-11 in a new private GitHub repo**, with rewritten history
 (GitHub no-reply address, no `.claude/settings.json`). Commit IDs from before

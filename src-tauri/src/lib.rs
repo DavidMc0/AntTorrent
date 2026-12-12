@@ -5,6 +5,7 @@ mod publish_layout;
 mod publish_ops;
 mod qbit_ops;
 mod sidecar;
+mod torrent_metadata;
 mod updater_channel;
 
 use autonomi_ops::AutonomiState;
@@ -906,6 +907,7 @@ pub fn run() {
             publish_ops::resume_publish,
             publish_ops::cancel_publish,
             publish_ops::retrieve_publish,
+            publish_ops::check_beacon,
             updater_channel::check_for_update_custom,
             updater_channel::install_pending_update,
             updater_channel::cancel_pending_install,

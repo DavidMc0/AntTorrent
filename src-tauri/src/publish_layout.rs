@@ -31,8 +31,13 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::torrent_metadata::{METADATA_DIR, METADATA_PATH};
+
 /// Version tag of the path sanitiser below. Recorded in docs, not in the
 /// manifest; bump it (and say so in spec §4.1) if the rules ever change.
+/// v1 also reserves the bundle's `.anttorrent` directory, which holds the
+/// torrent's metadata (added 2026-12-12, spec §6.0 R1, before anything was
+/// published on mainnet, so still v1).
 pub const PATHS_VERSION: &str = "anttorrent-paths-v1";
 
 /// Files at least this large are published individually; smaller ones go
@@ -229,7 +234,9 @@ pub fn plan_layout(torrent_name: &str, files: &[TorrentFile]) -> Result<Layout, 
     let root = common_root(torrent_name, &split);
     let skip = usize::from(root.is_some());
 
-    let mut taken: HashSet<String> = HashSet::from([fold(BUNDLE_ENTRY)]);
+    // The bundle entry and the bundle's own `.anttorrent` directory are
+    // reserved; a torrent file with either name gets `~2`.
+    let mut taken: HashSet<String> = HashSet::from([fold(BUNDLE_ENTRY), fold(METADATA_DIR)]);
     // (assigned parent, raw component) → assigned directory name, so every
     // file in one torrent directory lands in the same entry directory.
     let mut dirs: HashMap<(String, String), String> = HashMap::new();
@@ -292,7 +299,8 @@ pub fn plan_layout(torrent_name: &str, files: &[TorrentFile]) -> Result<Layout, 
     let mut names: Vec<&str> = planned.iter().filter(|f| f.standalone()).map(|f| f.entry_path.as_str()).collect();
     names.push(BUNDLE_ENTRY);
     check_collisions(names).map_err(|e| format!("bug: entry paths collide: {e}"))?;
-    let small: Vec<&str> = planned.iter().map(|f| f.entry_path.as_str()).collect();
+    let mut small: Vec<&str> = planned.iter().map(|f| f.entry_path.as_str()).collect();
+    small.push(METADATA_PATH);
     check_collisions(small).map_err(|e| format!("bug: bundle paths collide: {e}"))?;
 
     Ok(Layout { name, files: planned })
@@ -377,20 +385,33 @@ fn bundle_header(size: u64) -> tar::Header {
 /// directory entries — extractors create them), mode 0644, mtime 0, uid/gid
 /// 0. `sources` pairs each planned file with where it is on disk; the caller
 /// has already checked each is a regular file of the expected size.
-pub fn build_bundle(sources: &[(&PlannedFile, PathBuf)], dest: &Path) -> Result<(), String> {
-    let mut sorted: Vec<&(&PlannedFile, PathBuf)> = sources.iter().collect();
-    sorted.sort_by(|a, b| a.0.entry_path.cmp(&b.0.entry_path));
+/// `generated` adds files held in memory, by bundle path (the torrent's
+/// metadata, spec §6.0 R1); `plan_layout` keeps their paths free.
+pub fn build_bundle(sources: &[(&PlannedFile, PathBuf)], generated: &[(&str, &[u8])], dest: &Path) -> Result<(), String> {
+    enum Source<'a> {
+        Disk(&'a PlannedFile, &'a Path),
+        Memory(&'a [u8]),
+    }
+    let mut sorted: Vec<(&str, Source)> = sources
+        .iter()
+        .map(|(f, disk)| (f.entry_path.as_str(), Source::Disk(f, disk.as_path())))
+        .chain(generated.iter().map(|(path, bytes)| (*path, Source::Memory(bytes))))
+        .collect();
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
 
     let file = std::fs::File::create(dest).map_err(|e| format!("create {}: {e}", dest.display()))?;
     let mut builder = tar::Builder::new(std::io::BufWriter::new(file));
-    for (planned, disk) in sorted {
-        let f = std::fs::File::open(disk).map_err(|e| format!("open {}: {e}", disk.display()))?;
-        let mut h = bundle_header(planned.size);
-        // `take` guards against a file growing while it is packed: the header
-        // has already committed to `size` bytes.
-        builder
-            .append_data(&mut h, &planned.entry_path, f.take(planned.size))
-            .map_err(|e| format!("tar {}: {e}", planned.entry_path))?;
+    for (path, source) in sorted {
+        let appended = match source {
+            Source::Disk(planned, disk) => {
+                let f = std::fs::File::open(disk).map_err(|e| format!("open {}: {e}", disk.display()))?;
+                // `take` guards against a file growing while it is packed: the
+                // header has already committed to `size` bytes.
+                builder.append_data(&mut bundle_header(planned.size), path, f.take(planned.size))
+            }
+            Source::Memory(bytes) => builder.append_data(&mut bundle_header(bytes.len() as u64), path, bytes),
+        };
+        appended.map_err(|e| format!("tar {path}: {e}"))?;
     }
     builder
         .into_inner()
@@ -493,6 +514,9 @@ mod tests {
     fn the_bundle_name_is_reserved() {
         let l = plan_layout("T", &[tf(0, "T/.anttorrent-bundle.tar", 1), tf(1, "T/b", 1)]).unwrap();
         assert_eq!(paths(&l)[0], ".anttorrent-bundle~2.tar");
+        // The metadata directory is reserved too, whatever its case.
+        let l = plan_layout("T", &[tf(0, "T/.AntTorrent/metadata.torrent", 1), tf(1, "T/b", 1)]).unwrap();
+        assert_eq!(paths(&l)[0], ".AntTorrent~2/metadata.torrent");
     }
 
     #[test]
@@ -565,9 +589,10 @@ mod tests {
         let a = PlannedFile { index: 1, torrent_path: "T/sub/a.txt".into(), entry_path: "sub/a.txt".into(), size: 2 };
         let sources = [(&b, base.join("one")), (&a, base.join("two"))];
 
-        build_bundle(&sources, &base.join("x.tar")).unwrap();
+        let generated: [(&str, &[u8]); 1] = [(METADATA_PATH, b"d4:infod1:ai1eee")];
+        build_bundle(&sources, &generated, &base.join("x.tar")).unwrap();
         std::fs::write(base.join("one"), b"bee").unwrap(); // new mtime
-        build_bundle(&sources, &base.join("y.tar")).unwrap();
+        build_bundle(&sources, &generated, &base.join("y.tar")).unwrap();
         let (x, y) = (std::fs::read(base.join("x.tar")).unwrap(), std::fs::read(base.join("y.tar")).unwrap());
         assert_eq!(x, y);
 
@@ -576,7 +601,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().path().unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
-        assert_eq!(names, ["b.txt", "sub/a.txt"]);
+        assert_eq!(names, [".anttorrent/metadata.torrent", "b.txt", "sub/a.txt"]);
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

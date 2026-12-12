@@ -59,7 +59,10 @@ export function usePinDetails(hash: string) {
     quoteError.value = null
     try {
       if (!files) fetchFiles()
-      quote.value = await preparePublish(torrent.value, await files!)
+      // The publish carries the torrent's metadata (spec §6.0 R1); Rust
+      // strips the trackers from qBittorrent's export.
+      const exported = await qbit.exportTorrent(hash)
+      quote.value = await preparePublish(torrent.value, await files!, exported)
     } catch (error) {
       quoteError.value = error instanceof Error ? error.message : String(error)
     } finally {

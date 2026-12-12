@@ -13,14 +13,15 @@
  *
  * Publishing is two steps, so the user sees the cost before paying:
  *  1. `preparePublish` — Rust lays the torrent out as a hybrid manifest
- *     (spec §4.1: files ≥ 128 MiB on their own, the rest in one tar bundle),
- *     encrypts and quotes every part, the manifest and the beacon, and parks
- *     them. Nothing is paid.
+ *     (spec §4.1: files ≥ 128 MiB on their own, the rest in one tar bundle
+ *     together with the torrent's tracker-less metadata, §6.0 R1), encrypts
+ *     and quotes every part, the manifest and the beacons, and parks them.
+ *     Nothing is paid.
  *  2. `completePublish` — the wallet pays, then Rust stores the parts, then
  *     the manifest, then the beacon, each only after the one before.
  *
- * The torrent's file list comes from the caller: this module never talks to
- * qBittorrent (the `src/autonomi/` boundary).
+ * The torrent's file list and exported `.torrent` come from the caller: this
+ * module never talks to qBittorrent (the `src/autonomi/` boundary).
  *
  * Inside Tauri these call `publish_ops.rs`. In a plain browser (the
  * VueTorrent demo, no Tauri bridge) they fall back to stubs, so the UI can
@@ -47,18 +48,20 @@ interface RawEntry {
 interface RawQuote {
   publish_id: string
   payment_mode: 'wave-batch' | 'merkle'
-  /** Every wave-batch payment: parts, manifest chunk and beacons. */
+  /** Every wave-batch payment: parts, manifest and beacons. */
   wave_payments: RawPayment[]
   /** Every Merkle batch, in the order `confirm_publish` wants winners. */
   merkle_batches: { depth: number; pool_commitments: SerializedPoolCommitment[]; timestamp: number }[]
   wave_total_atto: string
   /** The manifest's address: the torrent's published address. */
   address: string
-  manifest_storage: 'chunk' | 'file'
   /** One beacon per infohash the torrent has: v1, then v2. */
   beacon_addresses: string[]
+  /** Chunks of the entries and the manifest; beacons are not counted. */
   total_chunks: number
   already_stored: number
+  /** Size of the tracker-less metadata stored in the bundle. */
+  metadata_bytes: number
   is_folder: boolean
   entries: RawEntry[]
   paths_version: string
@@ -70,7 +73,6 @@ interface RawQuote {
 /** A completed publish (`PublishResult` in publish_ops.rs). */
 interface RawResult {
   address: string
-  manifest_storage: 'chunk' | 'file'
   beacon_addresses: string[]
   /** Beacons stored by this publish; the rest already existed. */
   beacons_stored: number
@@ -138,6 +140,13 @@ function fakeAddress(): string {
 
 const toAnt = (atto: bigint) => Number(formatUnits(atto, 18))
 
+/** Base64 of raw bytes, in slices so a large `.torrent` cannot overflow the call stack. */
+function toBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
 /** Upper bound for a Merkle publish: each batch's worst case, summed. */
 function merkleUpperBoundAtto(batches: RawQuote['merkle_batches']): bigint {
   return batches.reduce((total, batch) => total + merkleWorstCaseAtto(batch.depth, batch.pool_commitments), 0n)
@@ -150,9 +159,12 @@ function merkleUpperBoundAtto(batches: RawQuote['merkle_batches']): bigint {
  * confirms. Throws if Autonomi is unreachable, a file is missing, or the
  * torrent is not completely downloaded.
  *
- * `files` is the torrent's file list from qBittorrent (`getTorrentFiles`).
+ * `files` is the torrent's file list from qBittorrent (`getTorrentFiles`),
+ * and `exported` its `.torrent` (`exportTorrent`). Rust keeps only the
+ * tracker-less metadata, and refuses to publish unless it matches the
+ * torrent's infohash (spec §6.0 R1).
  */
-export async function preparePublish(torrent: Torrent, files: TorrentFile[]): Promise<PublishQuote> {
+export async function preparePublish(torrent: Torrent, files: TorrentFile[], exported: Blob): Promise<PublishQuote> {
   if (!isTauri()) {
     await delay(STUB_PREPARE_DELAY_MS)
     return { id: crypto.randomUUID(), costAnt: STUB_QUOTE_ANT, costIsUpperBound: false, payments: 1, isFolder: false, address: fakeAddress(), raw: null }
@@ -172,7 +184,8 @@ export async function preparePublish(torrent: Torrent, files: TorrentFile[]): Pr
       save_path: torrent.savePath,
       files: files.map(f => ({ index: f.index, name: f.name, size: f.size })),
       infohash_v1: torrent.infohash_v1 || null,
-      infohash_v2: torrent.infohash_v2 || null
+      infohash_v2: torrent.infohash_v2 || null,
+      metadata: toBase64(new Uint8Array(await exported.arrayBuffer()))
     }
   })
 
@@ -187,7 +200,7 @@ export async function preparePublish(torrent: Torrent, files: TorrentFile[]): Pr
 
 /**
  * Step 2: pay and store. Resolves with the manifest's address once every
- * part, the manifest and the beacon are on the network.
+ * part, the manifest and the beacons are on the network.
  *
  * If the payment itself fails, nothing was spent and the prepared publish is
  * released. If storing falls short *after* payment, it throws

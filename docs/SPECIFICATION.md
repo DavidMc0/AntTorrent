@@ -27,7 +27,11 @@
 > 2. ~~Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.~~ **DONE 2026-11-01** — devnet suite green on 10 and 25 nodes (see `docs/PROGRESS.md`).
 > 3. ~~Bump to ant-core 0.15.0 / ant-cli 0.3.13 / ant-node 0.24.0; dual beacons for hybrid torrents (§4.3); qBittorrent libtorrent 2.0 build; resumable storing after payment; publish through the real dialog on devnet.~~ **DONE 2026-11-07** (see `docs/PROGRESS.md`).
 > 4. Investigate the Merkle under-replication finding of 2026-11-07 (`docs/PROGRESS.md`), then run multi-batch Merkle (>256 chunks) on the 25-node devnet — the `multibatch` suite case; never yet run.
-> 5. **(v1.3)** Put the torrent's metadata in every publish (§6.0 R1). It changes published addresses, so it comes before any mainnet publish. Re-run the devnet suite.
+> 5. ~~**(v1.3)** Put the torrent's metadata in every publish (§6.0 R1).~~ **DONE 2026-12-12**, devnet suite green (§6.0, "As built").
+> 6. ~~**(2026-12-12)** Stop using raw chunks (§6.0 R0).~~ **DONE 2026-12-12** with R1.
+> 7. Mainnet acceptance (the rest of Phase 6), then Phase 6.5.
+>
+> ℹ **Raw chunks are being deprecated (2026-12-12).** AntTorrent no longer uses them (§6.0 R0). Every Phase 1.5 and raw-chunk statement below is history.
 > 6. Mainnet acceptance through the real Publish dialog with the owner's phone wallet. Read the §3.5 resolved block first — the owner's 2026-09-27 decision that AntTorrent only publishes (public), with no private upload.
 > 7. **(v1.3)** Then **Phase 6.5** — publish UX, retrieval and share links (§6.0), ahead of Phase 7.
 >
@@ -300,6 +304,8 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 
 > ⛔ **Resolved (2026-11-01, owner decision) — every publish is a hybrid manifest. This supersedes the tar-only block above, except that the deterministic tar survives as the small-file bundle.** It uses ADR-0006's `.ant` manifest format (ant-client 0.3.11+, `ant_core::data::manifest`).
 >
+> ℹ **Superseded in part (2026-12-12, §6.0 R0):** the manifest is stored as a **public file**, not a raw chunk; its address is still the torrent's published address. Read "manifest chunk" below as "manifest file", and point 1's 1-chunk cost as about 4 chunks.
+>
 > 1. **One manifest per torrent.** Its `torrent` field carries the v1 and/or v2 infohash. It is stored as **one raw chunk** via `chunk_put` (1 chunk; a manifest over ~4 MiB, i.e. tens of thousands of entries, falls back to a public file). **The manifest chunk's address is the torrent's published address**: it is what useAutonomiStore records and what the certificate's `autonomi_address` names.
 > 2. **Large files stand alone.** Every file of at least `SPLIT_THRESHOLD` = **128 MiB** is published as its own public file, with a `Public { address }` entry plus `path`, `size` and `sha256`.
 > 3. **Small files are bundled.** Every smaller file goes into **one** deterministic tar (the existing packer in `publish_ops.rs`), published as one public file under the reserved entry path `.anttorrent-bundle.tar`. A torrent with no small files has no bundle; one with no large files has a single-entry manifest.
@@ -384,8 +390,12 @@ This chain is the community discovery index. Any AntTorrent client can traverse 
 #### Certificate signing flow
 
 > ⛔ **Resolved (2026-11-01, owner decision) — certificates carry no wallet signature. The per-pin `personal_sign` is dropped.** The publisher pointer authenticates the whole feed (§8.0): its signed head covers every certificate behind it through content-addressed `prev` links, so a per-certificate EIP-191 signature adds nothing to integrity. **The certificate fields `signer_address` and `signature` are removed** (the table above is superseded on those two rows), and `publisher` takes over attribution. The original signing flow (now in the archive) is **void**: after the content stores, build the certificate, `chunk_put` it, then update the publisher pointer to it. A publish therefore asks the wallet only to *pay*, never to sign a certificate; the one wallet signature left in the system is the one-time publisher-key derivation in §8.0. What is given up: a lone certificate can no longer be attributed to a wallet without going through its feed — accepted, as readers must enter through the feed anyway (§8.0 point 2). This overrides the "do not deviate" certificate rule's signing step in CLAUDE.md; the rest of that rule stands — one standalone certificate chunk per pin, uploaded only after the content.
+>
+> ℹ **2026-12-12 (§6.0 R0):** the certificate is stored as a standalone **public file**, not with `chunk_put`. Still one per pin, still only after the content.
 
 ### 4.3 The infohash beacon blob
+
+> ⛔ **Superseded (2026-12-12, §6.0 R0): the beacon is a public file, not a raw chunk.** Its contents are unchanged. Its address is computed locally by self-encrypting those bytes, without uploading; `chunk_put` and `autonomi_chunk_address` below no longer apply. About 4 chunks per beacon instead of 1.
 
 Alongside the main upload, AntTorrent writes a second tiny artifact: the infohash beacon. This is a raw chunk — not a self-encrypted file — containing exactly the torrent's infohash bytes concatenated with a fixed ASCII marker string.
 
@@ -421,6 +431,8 @@ A beacon confirming existence does not guarantee the content at the associated A
 BitTorrent v1 infohashes are derived from the torrent's info dictionary, which includes piece size. Two .torrent files for the same underlying files but with different piece sizes have different v1 infohashes and will therefore produce different beacons. In practice, popular content has one dominant piece structure that circulates widely; the beacon approach serves the common case well. For v2/hybrid torrents, the content hash is derived from file data directly and is unaffected by piece size — beacons are fully canonical for v2.
 
 ### 4.4 Payment consolidation
+
+> ℹ **2026-12-12 (§6.0 R0):** the beacon and certificate are public files, not raw chunks, so they are quoted and paid like any small public file rather than through `prepare_chunk_payment`. The rule below stands: the wallet "may ask you to confirm more than once".
 
 > ℹ **v1.2:** the certificate needs no `personal_sign` any more (§4.2), so the "sign certificate" confirmation below is gone. From Phase 9b a publish pays for content, beacon, certificate chunk and one pointer state; whether the last two can share the content's wave-batch transaction is unverified (§8.0 point 4). The "may ask you to confirm more than once" copy stays correct either way.
 
@@ -607,10 +619,30 @@ Work through these phases in order. Each phase has a brief that can be passed di
 
 #### Before the first mainnet publish
 
+**R0 — no raw chunks (owner decision, 2026-12-12).**
+
+> ⛔ **Resolved (2026-12-12, owner decision) — AntTorrent stores nothing as a raw chunk.** Autonomi confirmed that raw chunks are being deprecated. Their timing does not matter: if they are going, we do not use them. This supersedes every `chunk_put` / raw-chunk instruction in this spec, including §4.1 point 1, §4.2, §4.3, §4.4, the Phase 6 and 9b briefs and the glossary. Phase 1.5's result stays true as history, but nothing new is built on it.
+> - **Everything AntTorrent stores is a public file**, stored with the same self-encrypting upload as content (`Visibility::Public`). Its address is the address of its public data map.
+> - **The manifest** is a public file. Its address is still the torrent's published address. Cost: about 4 chunks instead of 1 (3 data chunks plus the data map). The ~4 MiB fallback in §4.1 point 1 becomes the only path.
+> - **Beacons** are public files with the same contents as before (infohash bytes + `ANTTORRENT_PIN_v1`). Self-encryption is deterministic, so any client still computes a beacon's address locally, by encrypting those bytes without uploading, and checks whether that address exists. About 4 chunks each instead of 1.
+> - **Certificates (Phase 9b)** are public files, still standalone and still stored only after the content.
+> - **If self-encryption ever changes how addresses are derived,** a lookup computes the beacon address both the old way and the new way. This needs no promise from Autonomi, so we do not ask for one; keep the old derivation available (a pinned crate version or vendored code) when that happens.
+> - **The R1 metadata** stays in the small-file bundle. The raw-chunk alternative in R1 is void.
+> - **Code:** `publish_ops.rs` drops `prepare_chunk_payment` / `chunk_put_with_proof`, and `Cargo.toml` drops the `raw-chunks` feature. This lands with R1, before the first mainnet publish, because it changes the manifest and beacon addresses. Re-run the devnet suite afterwards, and add a check that a beacon address computed locally matches the stored one.
+> - **Readers:** a plain `ant` CLI user reads a publish with `ant file download <address>` → `.ant` → `ant manifest download`. Pikatto can read the manifest through antd's stream endpoint.
+>
+> ℹ **As built (2026-12-12), R0 and R1 together; devnet suite green** (small, folder, medium, mixed, large, hybrid on 10 nodes: byte-identical, metadata returned tracker-less and kept out of the files, every beacon found by `check_beacon`, nothing due on re-prepare).
+> - **No `raw-chunks` feature** in `Cargo.toml`. The manifest is a public file (`prepare_part`); beacons are small public files (`data_prepare_upload_with_visibility`).
+> - **Beacon address** = `ant_core::browser::encrypt_public_file(bytes).address`, computed locally. `prepare_publish` refuses if a prepared beacon would land anywhere else. A unit test pins one address, so an upgrade that moves it fails in tests.
+> - **`check_beacon(infohash)`** (40 or 64 hex) is built, in `publish_ops.rs` until `discovery_ops.rs` exists: one `chunk_exists` on the computed address.
+> - **R1:** the frontend sends qBittorrent's export (`exportTorrent`, base64); `torrent_metadata.rs` keeps `info` byte for byte plus `piece layers`, and refuses unless SHA-1 / SHA-256 of `info` match the v1 / v2 infohash. Every publish now has a bundle. `retrieve_publish` returns the metadata (base64) and never writes `.anttorrent/` into the destination; it no longer takes `manifest_storage`.
+> - **Paths:** the bundle's `.anttorrent` directory is reserved, so a torrent file of that name gets `~2`. This is part of **`anttorrent-paths-v1`**: the version only needs to change once content is on mainnet, and none is (owner decision, 2026-12-12).
+> - **Cost on devnet:** manifest 4 chunks (was 1), each beacon 4 (was 1), metadata adds nothing when the torrent has small files and a 4-chunk bundle when it has none. A one-file 100 KiB publish: 8 chunks plus a 4-chunk beacon, 0.14 test ANT.
+
 **R1 — every publish carries the torrent's metadata.** It changes the manifest's address, so it cannot be added after publishes exist.
 - **What is stored:** a tracker-less `.torrent`: the `info` dictionary byte-for-byte as hashed, plus the `piece layers` for v2 and hybrid torrents. **Never the announce URLs**, which can hold private-tracker passkeys.
 - **Source:** qBittorrent's `torrents/export` (already wrapped as `exportTorrent`), fetched by the frontend and passed to `prepare_publish`. Rust strips it and refuses to publish unless the `info` dictionary hashes to the torrent's infohash.
-- **Where:** in the small-file bundle, at the reserved path `.anttorrent/metadata.torrent`. If the manifest format can reference a raw chunk, use that instead (1 chunk). A torrent with no small files gains a bundle, about 4 chunks; record the measured cost.
+- **Where:** in the small-file bundle, at the reserved path `.anttorrent/metadata.torrent`. ~~If the manifest format can reference a raw chunk, use that instead (1 chunk).~~ (Void: no raw chunks, R0.) A torrent with no small files gains a bundle, about 4 chunks; record the measured cost.
 - **What it buys:** retrieval from a bare magnet or infohash; verification by qBittorrent itself (R7); and a retrieved torrent that seeds again.
 - **Also settle now:** `SPLIT_THRESHOLD` stays 128 MiB (§4.1 asks for this before the first mainnet publish). Re-run the devnet suite after R1.
 
@@ -1129,11 +1161,11 @@ These must be resolved before or during the build phase indicated. Do not make a
 | Arbitrum One | The EVM-compatible L2 blockchain used for Autonomi storage payments and node reward disbursement in production. |
 | Arbitrum Sepolia | The testnet equivalent of Arbitrum One. Not used by AntTorrent — the Autonomi alpha network was retired, so all testing runs against Autonomi mainnet on Arbitrum One (see §9.2). |
 | AppKit (Reown) | The WalletConnect UI toolkit used by ant-ui for wallet connection. Provides the QR modal and wallet session management. |
-| Beacon blob | A 37–49 byte raw chunk uploaded to Autonomi, keyed by infohash + marker string. Enables fast binary existence checks (1 chunk probe). Does not carry a content address — find that in the cache of known publisher feeds or via gossip (§8.0). |
+| Beacon blob | (2026-12-12: a public file, not a raw chunk; §6.0 R0.) A 37–49 byte raw chunk uploaded to Autonomi, keyed by infohash + marker string. Enables fast binary existence checks (1 chunk probe). Does not carry a content address — find that in the cache of known publisher feeds or via gossip (§8.0). |
 | Chain tip | (v1.2) The head of one publisher's feed: the certificate their publisher pointer currently targets. |
 | Content address | A unique, permanent identifier for data stored on Autonomi, derived from the content itself. Never changes. Used to retrieve files. |
 | Content verification | The mandatory process of verifying content retrieved from Autonomi against the known BitTorrent infohash before presenting it to the user. Primary defence against false content address attacks on the per-infohash EBR register. |
-| Hybrid manifest | (v1.2) AntTorrent's publish format (§4.1): an ADR-0006 `.ant` manifest stored as one raw chunk, listing each file ≥ 128 MiB as its own public file plus one deterministic tar bundle of the rest. Its chunk address is the torrent's published address. |
+| Hybrid manifest | (v1.2; storage changed 2026-12-12, §6.0 R0: a public file, not a raw chunk.) AntTorrent's publish format (§4.1): an ADR-0006 `.ant` manifest stored as one raw chunk, listing each file ≥ 128 MiB as its own public file plus one deterministic tar bundle of the rest. Its chunk address is the torrent's published address. |
 | Infohash | The canonical identifier for a torrent's content in the BitTorrent protocol. v1: SHA-1 of the info dictionary (20 bytes / 40 hex chars). v2: Merkle root of file data (32 bytes / 64 hex chars). Used as the anchor for beacon blobs and per-infohash EBR registers. |
 | Merkle payment | Gas-efficient ant-core payment mode for large uploads: one EVM transaction covers all storage chunks via a Merkle proof. Threshold: 64+ chunks. EBR group writes (exactly 64 markers + 1 commit) always hit this threshold. |
 | Pin certificate | (v1.2: unsigned — no `signer_address` or `signature`; it is authenticated by the publisher pointer that heads its feed, and carries a `publisher` field, §4.2/§8.0.) A signed JSON metadata chunk created for every pin and uploaded as a separate standalone chunk AFTER the content upload completes — never bundled into the content directory. Contains infohash, name, size, autonomi_address, prev pointer, timestamp, signer_address, and EIP-191 signature. Forms the links of the append-chain index. There is exactly one certificate per pin. |
