@@ -22,3 +22,8 @@ import pinia from '@/plugins/pinia'
 import '@fontsource/roboto'
 
 createApp(App).use(router).use(vuetify).use(i18n).use(Vue3Toastify, options).use(pinia).mount('#app')
+
+// The browser demo shows every Autonomi state. Vite drops this from other builds.
+if (import.meta.env.MODE === 'demo') {
+  import('@/demo/autonomi').then(({ seedAutonomiStates }) => seedAutonomiStates())
+}

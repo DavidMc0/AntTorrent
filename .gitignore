@@ -28,6 +28,7 @@ coverage
 # Custom (VueTorrent)
 vuetorrent/**
 vuetorrent-demo/**
+/screenshots/
 docker/**
 coverage/
 config/

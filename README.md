@@ -60,6 +60,9 @@ To look at the interface without any of that, run `npx vite -m demo` after
 
 Run the tests with `npm test`, and `cargo test --lib` in `src-tauri`.
 
+[docs/screenshots/baseline](docs/screenshots/baseline/README.md) shows every main
+screen, in light and dark. To capture them again, see `scripts/screenshots.mjs`.
+
 ## Credits and licence
 
 AntTorrent is built on other people's work:
