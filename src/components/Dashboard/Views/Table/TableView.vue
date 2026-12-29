@@ -1,9 +1,12 @@
 <script lang="ts" setup>
-import AutonomiBadge from '@/components/Autonomi/AutonomiBadge.vue'
+import AutonomiStatusIcon from '@/components/Autonomi/AutonomiStatusIcon.vue'
 import TableTorrent from '@/components/Dashboard/Views/Table/TableTorrent.vue'
-import { useDashboardStore, useVueTorrentStore } from '@/stores'
+import { SortOptions } from '@/constants/qbit'
+import { sortOptionOf } from '@/constants/vuetorrent'
+import { useDashboardStore, useMaindataStore, useTorrentStore, useVueTorrentStore } from '@/stores'
 import { Torrent as TorrentType } from '@/types/vuetorrent'
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 
 defineProps<{
   paginatedTorrents: TorrentType[]
@@ -18,10 +21,35 @@ defineEmits<{
   endPress: []
 }>()
 
+const { t, te } = useI18n()
 const dashboardStore = useDashboardStore()
+const maindataStore = useMaindataStore()
+const torrentStore = useTorrentStore()
 const vuetorrentStore = useVueTorrentStore()
 
 const torrentProperties = computed(() => vuetorrentStore.tableProperties.filter(ppt => ppt.active).sort((a, b) => a.order - b.order))
+
+const columns = computed(() => [
+  { title: columnTitle('name', 'torrent.properties.name'), sort: SortOptions.NAME },
+  ...torrentProperties.value.map(ppt => ({ title: columnTitle(ppt.name, ppt.props.titleKey), sort: sortOptionOf(ppt.name) }))
+])
+
+/** The short title if this language has one, otherwise VueTorrent's. */
+function columnTitle(name: string, titleKey: string) {
+  const short = `autonomi.table.${name}`
+  return te(short) ? t(short) : t(titleKey)
+}
+
+function sortDirection(option: SortOptions | null) {
+  if (option === null || torrentStore.sortOptions.sortBy !== option) return undefined
+  return torrentStore.sortOptions.reverseOrder ? 'descending' : 'ascending'
+}
+
+function sortBy(option: SortOptions) {
+  torrentStore.toggleSort(option)
+  // qBittorrent does the sorting, so ask now rather than wait for the next poll.
+  maindataStore.updateMaindata()
+}
 
 function isTorrentSelected(torrent: TorrentType) {
   return dashboardStore.isTorrentInSelection(torrent.hash)
@@ -36,12 +64,13 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
       <tr>
         <th class="px-1" />
         <th v-if="dashboardStore.isSelectionMultiple" />
-        <th class="text-left">{{ $t('torrent.properties.name') }}</th>
-
-        <th v-for="ppt in torrentProperties" class="text-left">
-          {{ $t(ppt.props.titleKey) }}
+        <th v-for="column in columns" class="text-left" :aria-sort="sortDirection(column.sort)">
+          <button v-if="column.sort" type="button" class="sort-header" @click="sortBy(column.sort)">
+            {{ column.title }}
+            <v-icon v-if="sortDirection(column.sort)" :icon="sortDirection(column.sort) === 'descending' ? 'mdi-arrow-down-thin' : 'mdi-arrow-up-thin'" size="small" />
+          </button>
+          <template v-else>{{ column.title }}</template>
         </th>
-        <th class="text-left text-autonomi">{{ $t('autonomi.column') }}</th>
       </tr>
     </thead>
     <tbody>
@@ -60,9 +89,13 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
         <td v-if="dashboardStore.isSelectionMultiple">
           <v-checkbox-btn :model-value="isTorrentSelected(torrent)" :color="`torrent-${torrent.state}`" variant="text" @click.stop="$emit('onCheckboxClick', torrent)" />
         </td>
-        <td>{{ torrent.name }}</td>
+        <td class="torrent-name">
+          <div class="d-flex align-center flex-gap-column-small">
+            <span class="text-truncate" :title="torrent.name">{{ torrent.name }}</span>
+            <AutonomiStatusIcon :torrent="torrent" />
+          </div>
+        </td>
         <TableTorrent :torrent="torrent" />
-        <td><AutonomiBadge :torrent="torrent" /></td>
       </tr>
     </tbody>
   </v-table>
@@ -73,6 +106,23 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
 
 #torrentList {
   background-color: unset;
+
+  th,
+  :deep(td) {
+    white-space: nowrap;
+  }
+
+  .sort-header {
+    font: inherit;
+    cursor: pointer;
+  }
+
+  // Takes whatever width the other columns leave, then shortens the name.
+  .torrent-name {
+    width: 100%;
+    min-width: 14em;
+    max-width: 0;
+  }
 
   tbody tr:nth-child(odd) {
     background-color: settings.$card-background;

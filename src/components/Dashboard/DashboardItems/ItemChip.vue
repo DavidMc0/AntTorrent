@@ -13,6 +13,7 @@ const props = withDefaults(
     emptyValueKey: string
     color: (t: Torrent) => string
     enableHashColor?: boolean
+    tooltip?: (t: Torrent) => string
   }>(),
   {
     enableHashColor: false
@@ -33,7 +34,7 @@ const useRandomColor = computed(() => enableHashColors.value && props.enableHash
     <div v-if="titleKey" class="text-caption text-grey">
       {{ $t(titleKey) }}
     </div>
-    <div class="d-flex flex-row flex-gap-column-small">
+    <div class="d-flex flex-row flex-gap-column-small" :title="tooltip?.(torrent)">
       <v-chip v-if="emptyValue" :color="color(torrent)" :variant="shouldShowColoredChips ? 'flat' : 'text'" size="small">
         {{ $t(emptyValueKey) }}
       </v-chip>

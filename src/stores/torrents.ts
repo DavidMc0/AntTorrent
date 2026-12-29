@@ -54,6 +54,13 @@ export const useTorrentStore = defineStore(
       sortBy: SortOptions.DEFAULT,
       reverseOrder: false
     })
+
+    /** Sorts by `option`, or reverses the order if it is already sorted that way. */
+    function toggleSort(option: SortOptions) {
+      sortOptions.reverseOrder = sortOptions.sortBy === option && !sortOptions.reverseOrder
+      sortOptions.sortBy = option
+    }
+
     const getTorrentsPayload = computed<GetTorrentPayload>(() => {
       return {
         sort: sortOptions.isCustomSortEnabled ? SortOptions.DEFAULT : sortOptions.sortBy,
@@ -163,6 +170,7 @@ export const useTorrentStore = defineStore(
       torrentsWithFilters,
       filteredTorrents,
       sortOptions,
+      toggleSort,
       getTorrentsPayload,
       setTorrentCategory,
       addTorrentTags,

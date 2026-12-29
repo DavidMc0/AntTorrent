@@ -32,6 +32,10 @@ older entry on this page disagrees, this one wins.
     publish after a restart), and settling a payment the wallet never reported.
   - **Also open:** if ant-core rejects a paid publish outright while storing,
     its payment material is lost, as before.
+- **2026-12-29, PR 5 (`feat/compact-table-plain-statuses`)** builds D6: the
+  compact table is the default, its headers sort, and states have plain labels.
+  Saved view preferences adopt this once. The sidebar's state filter still lists
+  qBittorrent's own states. Not yet run against a real qBittorrent.
 - **Two facts found while planning:**
   - "Add stopped" does nothing today. The Add dialog sends `paused`, and
     qBittorrent 5.2.2 reads only `stopped`.

@@ -41,7 +41,12 @@ const SIZES = [
 
 // ── Views ──
 
-const dashboard = displayMode => ({ route: '/', ready: 'text=Sintel (2010) 4K', storage: { vuetorrent_dashboard: { displayMode } } })
+/** Without a `displayMode`, what a new profile shows. `viewDefaults` stops the app replacing a saved mode with its default. */
+const dashboard = displayMode => ({
+  route: '/',
+  ready: 'text=Sintel (2010) 4K',
+  storage: displayMode && { vuetorrent_dashboard: { displayMode, viewDefaults: 1 } }
+})
 const detail = (torrent, tab, ready) => ({ route: `/torrent/${hashes[torrent]}/${tab}`, ready })
 
 /** Opens Ubuntu's Publish dialog: finished, and not published yet. */
@@ -60,12 +65,23 @@ async function connectWallet(page) {
 
 /** `route` is loaded, `ready` must appear, then `act` sets the screen up. */
 const VIEWS = {
+  'dashboard-table': dashboard(),
+  'dashboard-table-sorted': {
+    ...dashboard(),
+    act: async page => {
+      const header = page.getByRole('button', { name: 'Size' })
+      await header.click()
+      await page.clock.runFor(1_000)
+      await header.click()
+      await page.locator('th[aria-sort="descending"]').waitFor()
+      await page.clock.runFor(1_000)
+    }
+  },
   'dashboard-list': dashboard('list'),
   'dashboard-list-full': { ...dashboard('list'), fullHeight: true },
-  'dashboard-table': dashboard('table'),
   'dashboard-grid': dashboard('grid'),
   'add-dialog': {
-    ...dashboard('list'),
+    ...dashboard(),
     act: async page => {
       await page.locator('.v-app-bar .mdi-plus').click()
       await page.locator('.v-dialog').getByText('Sequential').first().waitFor()

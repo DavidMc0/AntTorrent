@@ -5,6 +5,22 @@
       "checkFailed": "Could not check for a new version."
     },
     "column": "Autonomi",
+    "table": {
+      "name": "Name",
+      "download_speed": "Down",
+      "upload_speed": "Up",
+      "eta": "Time left"
+    },
+    "status": {
+      "downloading": "Downloading",
+      "waiting": "Waiting for peers",
+      "seeding": "Seeding",
+      "paused": "Paused",
+      "queued": "Queued",
+      "checking": "Checking",
+      "attention": "Needs attention",
+      "tooltip": "qBittorrent state: {state}"
+    },
     "badge": {
       "publish": "Publish to Autonomi",
       "publishing": "Publishing…",

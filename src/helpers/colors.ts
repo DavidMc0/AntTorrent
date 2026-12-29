@@ -17,6 +17,8 @@ export function getColorFromName(name: string) {
 }
 
 export function getRatioColor(ratio: number) {
+  // Nothing uploaded yet, which is normal for a new torrent. Dashboard items pass text.
+  if (Number(ratio) === 0) return ''
   if (ratio < 0.5) return 'text-ratio-bad'
   if (ratio < 1) return 'text-ratio-almost'
   if (ratio < 5) return 'text-ratio-good'
