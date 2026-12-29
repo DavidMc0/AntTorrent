@@ -1,8 +1,8 @@
 # AntTorrent
 
-A desktop BitTorrent client that can also publish torrents to the
-[Autonomi](https://autonomi.com) network, so the files stay available after the
-last seeder leaves.
+A desktop BitTorrent client that can also publish a **permanent copy** of a
+torrent to the [Autonomi](https://autonomi.com) network, so the files stay
+available after the last seeder leaves.
 
 ![AntTorrent's dashboard, showing sample data](docs/images/dashboard.png)
 
@@ -14,30 +14,36 @@ last seeder leaves.
 ## How it works
 
 AntTorrent is a normal torrent client first: qBittorrent does the downloading
-and seeding behind the scenes. For any completed torrent, you can also choose
-**Publish to Autonomi**:
+and seeding behind the scenes. For any completed torrent, you can also
+**publish** a permanent copy to Autonomi:
 
 1. The app works out the cost and shows it before you commit.
 2. You confirm that you have the right to publish the content, and pay from your
    own wallet through WalletConnect. AntTorrent never sees your keys.
 3. The files are stored on Autonomi with an `.ant` manifest that carries the
-   torrent's infohash.
+   torrent's infohash. Before the first live publish, the manifest will also
+   carry the torrent's metadata, without its trackers.
 
 **Publishing is public and can't be undone.** Autonomi has no server, so nobody
 can take a publish down. Only publish content you have the right to share.
+
+**Looking for a permanent copy will be your choice.** AntTorrent will check
+Autonomi only when you ask it to, and never for private torrents.
 
 ## Status
 
 | Feature | State |
 |---|---|
 | Torrent client on Windows | Working |
-| Publishing to Autonomi | Working on a local test network; live network next |
-| Downloading a publish, and share links | Planned next |
+| Client-only preview: the torrent client, with publishing hidden | Next milestone |
+| Publishing a permanent copy | Working on a local test network. Payment safety and the final format come before the live network |
+| Downloading a permanent copy, and share links | Planned, after the preview |
 | Running an Autonomi node from the app | Planned |
 | Finding publishes from people you follow | Planned |
 | Linux and macOS | Planned, in that order |
 
-[docs/PROGRESS.md](docs/PROGRESS.md) has the detail, and
+[docs/PROGRESS.md](docs/PROGRESS.md) has the detail,
+[docs/plan/next-stage-plan.md](docs/plan/next-stage-plan.md) the next steps, and
 [docs/SPECIFICATION.md](docs/SPECIFICATION.md) the full design.
 
 ## Building from source

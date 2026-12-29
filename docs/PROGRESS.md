@@ -3,10 +3,35 @@
 Running status only. `docs/SPECIFICATION.md` remains the source of truth;
 where the two disagree, the spec wins and this file is stale.
 
-**Last updated:** 2026-12-11 (public-repo checklist done) ·
-branch `main` · Phase 6 work in progress · spec **v1.3**
+**Last updated:** 2026-12-29 (docs aligned with the locked decisions) ·
+branch `main` · Phase 6 work in progress · spec **v1.4**
 
 ## Start here next session
+
+**2026-12-29: the next stage is planned, and the owner locked its decisions.**
+Read [`docs/plan/next-stage-plan.md`](plan/next-stage-plan.md) and spec §6.0
+D1–D12. Only the docs changed; the changes below are not built yet. Where an
+older entry on this page disagrees, this one wins.
+- **Milestones:** a client-only preview with publishing hidden, then publish
+  and recover, then beta. The PR order is in the plan, section 6.
+- **Format, before the first mainnet publish:** metadata and `format` / `paths`
+  versions inside the manifest (A4), and a single small file stored standalone
+  (B3+).
+- **Daemon:** not started at launch, only on first use. On exit it is stopped
+  only if this session started it and no nodes need it.
+- **Lookup:** on request only, never for private torrents.
+- **Interface:** "permanent copy" as the name, "Publish" as the verb, and the
+  compact table as the default view.
+- **Payment safety first:** the six gaps in the plan's section 2 must be fixed
+  before mainnet. A Tauri-free Rust core comes before the format work.
+- **Two facts found while planning:**
+  - "Add stopped" does nothing today. The Add dialog sends `paused`, and
+    qBittorrent 5.2.2 reads only `stopped`.
+  - qBittorrent's file index skips padding files. Files are matched by that
+    index plus the file count and every size, not by path and size.
+- **Ask Autonomi about the ant-ui licence now** (§9.7); the preview waits on it.
+- ⚠ **Still open:** whether to keep reserving the `.anttorrent` folder name.
+  The owner decides before mainnet.
 
 **2026-12-10: on ant-core 0.17.0 / ant-cli 0.5.0, devnet suite re-run** (entry
 below).
@@ -21,15 +46,17 @@ folder, medium, mixed, large, hybrid). Details in spec §6.0 "As built". In shor
 - **No raw chunks:** the `raw-chunks` feature is gone. The manifest and the
   beacons are public files, 4 chunks each.
 - **Metadata:** every publish carries the torrent's tracker-less metadata in
-  its bundle, checked against the infohash.
+  its bundle, checked against the infohash. (Superseded 2026-12-29: it moves
+  into the manifest.)
 - **Suite checks:** the metadata comes back from retrieval and stays out of
   the files, `check_beacon` finds every beacon from its infohash and does not
   find a random one, and nothing is due on re-prepare.
 - **Paths:** `anttorrent-paths-v1` now also reserves the bundle's
   `.anttorrent` directory. It stays v1, because nothing has been published on
-  mainnet.
+  mainnet. (2026-12-29: whether to keep the reservation is an open question.)
 - **Not run:** `merkle` and `multibatch` need the 25-node devnet.
-- **Next:** mainnet acceptance, then Phase 6.5.
+- ~~**Next:** mainnet acceptance, then Phase 6.5.~~ (Superseded 2026-12-29 by
+  the plan's PR order.)
 
 **Owner's goal (2026-12-10): get the repo ready to be public**, then show it to
 the author of [Pikatto](https://github.com/Dry-Leaf/pikatto), a web catalogue of
@@ -56,10 +83,12 @@ VueTorrent's README, branding, templates and workflows are replaced.
 
 **The repo is public (2026-12-11)**, with secret scanning, push protection,
 Dependabot alerts and private vulnerability reporting on. Spec §6.0 gained
-**R8a** the same day: the Add dialog checks Autonomi before downloading.
+**R8a** the same day: ~~the Add dialog checks Autonomi before downloading~~
+(superseded 2026-12-29: only when the user asks, never for private torrents).
 
 **Before the first downloadable build**, not before going public:
-- Get Autonomi's one-line confirmation of ant-ui's licence (§9.7).
+- Get Autonomi's one-line confirmation of ant-ui's licence (§9.7). (2026-12-29:
+  ask now, as the client-only preview depends on the answer.)
 - The Windows program is still called `ant-gui.exe`, the same name as the
   official app's. Rename it before building an installer.
 
@@ -71,10 +100,12 @@ Dependabot alerts and private vulnerability reporting on. Spec §6.0 gained
 - **Mainnet:** live nodes replicate, so it should self-heal there. It does
   not block Merkle publishes on mainnet, but **check holders at the first
   real Merkle publish on mainnet** (below).
-- **Next step:** R1 (metadata in every publish), then mainnet acceptance.
+- ~~**Next step:** R1 (metadata in every publish), then mainnet acceptance.~~
+  (Superseded 2026-12-29 by the plan's PR order.)
 
 **The roadmap was revised on 2026-11-10 (spec v1.3, §6.0). Read §6.0
-first.** No code changed. The 2026-11-07 list below still holds, with one
+first.** No code changed. (2026-12-29: the plan's PR order replaces this
+ordering.) The 2026-11-07 list below still holds, with one
 step inserted and a new phase after it:
 
 - **New step between 2 and 3: put the torrent's metadata in every publish**
@@ -1174,6 +1205,8 @@ is denied`. It was stopped on 2026-08-31 (`ant node daemon stop`, was PID
 25964) and the lock is confirmed released; **node2 kept running throughout**,
 as designed (`kill_on_drop(false)`). Relaunch with `ant node daemon start` or
 just by starting the app — the next daemon adopts node2 from the registry.
+(2026-12-29: once plan PR 8 lands, starting the app no longer starts a daemon,
+so use `ant node daemon start`.)
 Note there is also a separately installed `antd.exe` under
 `C:/Program Files/Autonomi/antd/`; it is **not** the supervisor —
 `daemon.pid` pointed at our sidecar.
