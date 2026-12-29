@@ -4,6 +4,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTorrentStore } from './torrents'
+import { VIEW_DEFAULTS_VERSION, viewDefaultsSerializer } from './viewDefaults'
 import { useVueTorrentStore } from './vuetorrent'
 
 export const useDashboardStore = defineStore(
@@ -13,7 +14,8 @@ export const useDashboardStore = defineStore(
     const isSelectionMultiple = ref(false)
     const selectedTorrents = ref<string[]>([])
     const latestSelectedTorrent = ref<string>()
-    const displayMode = ref(DashboardDisplayMode.LIST)
+    const displayMode = ref(DashboardDisplayMode.TABLE)
+    const viewDefaults = ref(VIEW_DEFAULTS_VERSION)
 
     const { t } = useI18n()
     const torrentStore = useTorrentStore()
@@ -113,6 +115,7 @@ export const useDashboardStore = defineStore(
       selectedTorrents,
       latestSelectedTorrent,
       displayMode,
+      viewDefaults,
       torrentCountString,
       isTorrentInSelection,
       selectTorrent,
@@ -127,14 +130,22 @@ export const useDashboardStore = defineStore(
         isSelectionMultiple.value = false
         selectedTorrents.value = []
         latestSelectedTorrent.value = undefined
-        displayMode.value = DashboardDisplayMode.LIST
+        displayMode.value = DashboardDisplayMode.TABLE
       }
     }
   },
   {
     persistence: {
       enabled: true,
-      storageItems: [{ storage: localStorage, includePaths: ['displayMode'] }]
+      storageItems: [
+        {
+          storage: localStorage,
+          includePaths: ['displayMode', 'viewDefaults'],
+          serializer: viewDefaultsSerializer((saved, from) => {
+            if (from < 1) saved.displayMode = DashboardDisplayMode.TABLE
+          })
+        }
+      ]
     }
   }
 )

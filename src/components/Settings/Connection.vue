@@ -68,7 +68,7 @@ watch(
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-item>
       <v-select v-model="preferenceStore.preferences!.bittorrent_protocol" hide-details :items="bittorrent_protocol" :label="t('settings.connection.protocol')" />
     </v-list-item>

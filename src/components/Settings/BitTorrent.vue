@@ -21,7 +21,7 @@ const thenTypes = ref([
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-subheader>{{ t('settings.bittorrent.privacy.subheader') }}</v-list-subheader>
 
     <v-list-item>

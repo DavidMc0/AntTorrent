@@ -122,7 +122,13 @@ onUnmounted(async () => {
         <v-col cols="12" md="6">
           <v-row>
             <v-col cols="4">
-              <v-progress-circular :color="torrentStateColor" :indeterminate="isFetchingMetadata" :size="100" :model-value="torrent?.progress * 100 || 0" :width="15">
+              <v-progress-circular
+                :aria-label="$t('torrent.properties.progress')"
+                :color="torrentStateColor"
+                :indeterminate="isFetchingMetadata"
+                :size="100"
+                :model-value="torrent?.progress * 100 || 0"
+                :width="15">
                 <template v-slot>
                   <span v-if="isFetchingMetadata">{{ $t('torrentDetail.overview.fetchingMetadata') }}</span>
                   <v-icon v-else-if="torrent.progress === 1" icon="mdi-check" size="x-large" />
@@ -164,13 +170,19 @@ onUnmounted(async () => {
             <v-col cols="6">
               <div>{{ $t('torrent.properties.download_path') }}:</div>
               <div>{{ torrent.download_path }}</div>
-              <v-btn icon="mdi-pencil" color="accent" size="x-small" @click="openMoveTorrentDialog('dl')" />
+              <v-btn :aria-label="$t('autonomi.a11y.changeDownloadPath')" icon="mdi-pencil" color="accent" size="x-small" @click="openMoveTorrentDialog('dl')" />
             </v-col>
             <v-col cols="6">
               <div>{{ $t('torrentDetail.overview.fileCount') }}:</div>
               <div>{{ selectedFiles.length }} / {{ torrentFileCount }}</div>
               <div v-if="selectedFiles.length === 1">{{ torrentFileName }}</div>
-              <v-btn v-if="selectedFiles.length === 1" icon="mdi-pencil" color="accent" size="x-small" @click="openMoveTorrentFileDialog" />
+              <v-btn
+                :aria-label="$t('autonomi.a11y.renameFile')"
+                v-if="selectedFiles.length === 1"
+                icon="mdi-pencil"
+                color="accent"
+                size="x-small"
+                @click="openMoveTorrentFileDialog" />
             </v-col>
           </v-row>
 
@@ -178,7 +190,7 @@ onUnmounted(async () => {
             <v-col cols="6">
               <div>{{ $t('torrent.properties.save_path') }}:</div>
               <div>{{ torrent.savePath }}</div>
-              <v-btn icon="mdi-pencil" color="accent" size="x-small" @click="openMoveTorrentDialog('save')" />
+              <v-btn :aria-label="$t('autonomi.a11y.changeSavePath')" icon="mdi-pencil" color="accent" size="x-small" @click="openMoveTorrentDialog('save')" />
             </v-col>
             <v-col cols="6">
               <div>{{ $t('torrent.properties.content_path') }}:</div>
@@ -191,7 +203,7 @@ onUnmounted(async () => {
           <v-row>
             <v-col cols="6">
               <div>{{ $t('torrent.properties.state') }}:</div>
-              <v-chip :variant="shouldShowColoredChips ? 'flat' : 'text'" :color="torrentStateColor">{{ $t(`torrent.state.${torrent.state}`) }}</v-chip>
+              <v-chip :variant="shouldShowColoredChips ? 'flat' : 'text'" :color="torrentStateColor" :title="torrent.stateTooltip">{{ torrent.stateString }}</v-chip>
             </v-col>
             <v-col cols="6">
               <div>{{ $t('torrent.properties.category') }}:</div>

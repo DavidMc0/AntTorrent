@@ -55,7 +55,7 @@ onUnmounted(() => {
     <v-scale-transition>
       <div v-show="isOverDropZone" class="dnd-zone">
         <div class="dnd-zone-inner">
-          <div class="dnd-zone-content text-accent">
+          <div class="dnd-zone-content">
             <v-icon size="75">mdi-cloud-upload</v-icon>
             <span>{{ $t('dialogs.add.drop_label') }}</span>
           </div>
@@ -95,7 +95,9 @@ onUnmounted(() => {
   align-items: center;
   width: calc(100% - 48px);
   height: calc(100% - 48px);
-  border: 2px solid rgb(var(--v-theme-accent));
+  // On a dark backdrop in every theme.
+  color: #64ceaa;
+  border: 2px solid currentColor;
   border-radius: 48px;
 }
 </style>

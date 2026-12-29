@@ -242,7 +242,7 @@ onMounted(() => {
       <v-card-title>
         <v-toolbar density="compact" color="transparent">
           <v-toolbar-title>{{ $t('dialogs.bulkRenameFiles.title') }}</v-toolbar-title>
-          <v-btn icon="mdi-close" @click="close()" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" @click="close()" />
         </v-toolbar>
       </v-card-title>
       <v-card-text class="d-flex flex-column">

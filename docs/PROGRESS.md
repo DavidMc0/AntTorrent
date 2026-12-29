@@ -32,6 +32,21 @@ older entry on this page disagrees, this one wins.
     publish after a restart), and settling a payment the wallet never reported.
   - **Also open:** if ant-core rejects a paid publish outright while storing,
     its payment material is lost, as before.
+- **2026-12-29, PR 5 (`feat/compact-table-plain-statuses`)** builds D6: the
+  compact table is the default, its headers sort, and states have plain labels.
+  Saved view preferences adopt this once. ~~The sidebar's state filter still
+  lists qBittorrent's own states.~~ (Grouped by PR 6.) Not yet run against a
+  real qBittorrent.
+- **2026-12-29, PR 6 (`feat/chrome-cleanup-publish-copy-a11y`)** declutters the
+  interface and rewrites the publish dialog. Not yet run in the desktop app.
+  - Statistics and the speed graph are off by default; saved preferences adopt
+    this once. Log out, the WebUI tab and Backend URL are browser-only.
+  - The wallet button shows only while a wallet is connected. Connecting is
+    offered in the publish dialog and beside an unfinished payment. The
+    Permanent copies page does not exist yet; the button should show there too.
+  - `npm run screenshots -- --axe <file.json>` checks every screen with axe.
+  - **`vue-tsc` checks nothing:** the installed 2.0.19 crashes on TypeScript 5.9
+    and hides it, so `npm run build` passes with type errors. Found, not fixed.
 - **Two facts found while planning:**
   - "Add stopped" does nothing today. The Add dialog sends `paused`, and
     qBittorrent 5.2.2 reads only `stopped`.

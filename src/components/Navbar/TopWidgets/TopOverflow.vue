@@ -5,7 +5,7 @@ defineEmits(['resumeTorrents', 'pauseTorrents', 'deleteTorrents', 'openSearchEng
 <template>
   <v-menu location="bottom">
     <template v-slot:activator="{ props }">
-      <v-btn icon="mdi-dots-vertical" v-bind="props"></v-btn>
+      <v-btn :aria-label="$t('autonomi.a11y.moreActions')" icon="mdi-dots-vertical" v-bind="props"></v-btn>
     </template>
     <v-list>
       <v-list-item :title="$t('topbar.overflow.resume')" @click="$emit('resumeTorrents')">

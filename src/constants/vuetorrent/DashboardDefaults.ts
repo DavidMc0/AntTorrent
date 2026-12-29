@@ -12,7 +12,10 @@ type pptData = { active: boolean; order: number }
 type pptMetadataBase<T> = { titleKey: string; value: (t: Torrent) => T }
 type pptMetadata =
   | { type: DashboardPropertyType.AMOUNT; props: pptMetadataBase<number> & { total?: (t: Torrent) => number } }
-  | { type: DashboardPropertyType.CHIP; props: pptMetadataBase<string[]> & { emptyValueKey: string; color: (t: Torrent) => string; enableHashColor?: boolean } }
+  | {
+      type: DashboardPropertyType.CHIP
+      props: pptMetadataBase<string[]> & { emptyValueKey: string; color: (t: Torrent) => string; enableHashColor?: boolean; tooltip?: (t: Torrent) => string }
+    }
   | { type: DashboardPropertyType.DATA; props: pptMetadataBase<number> }
   | { type: DashboardPropertyType.DATETIME; props: pptMetadataBase<number> }
   | { type: DashboardPropertyType.DURATION; props: pptMetadataBase<number> & { unit: DurationUnitType } }
@@ -355,7 +358,13 @@ export const propsMetadata: PropertyMetadata = {
     type: DashboardPropertyType.DATA
   },
   [DashboardProperty.STATE]: {
-    props: { titleKey: 'torrent.properties.state', emptyValueKey: 'torrent.state.unknown', value: t => [t.stateString], color: t => `torrent-${t.state}` },
+    props: {
+      titleKey: 'torrent.properties.state',
+      emptyValueKey: 'torrent.state.unknown',
+      value: t => [t.stateString],
+      color: t => `torrent-${t.state}`,
+      tooltip: t => t.stateTooltip
+    },
     type: DashboardPropertyType.CHIP
   },
   [DashboardProperty.TAGS]: {

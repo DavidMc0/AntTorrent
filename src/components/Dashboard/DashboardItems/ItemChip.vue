@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getColorFromName } from '@/helpers'
+import { getColorFromName, getReadableTextColor } from '@/helpers'
 import { useVueTorrentStore } from '@/stores'
 import { Torrent } from '@/types/vuetorrent'
 import { storeToRefs } from 'pinia'
@@ -13,6 +13,7 @@ const props = withDefaults(
     emptyValueKey: string
     color: (t: Torrent) => string
     enableHashColor?: boolean
+    tooltip?: (t: Torrent) => string
   }>(),
   {
     enableHashColor: false
@@ -26,6 +27,11 @@ const emptyValue = computed(() => val.value.length < 1 || val.value[0] === '')
 const shouldShowChip = computed(() => !(hideChipIfUnset.value && emptyValue.value))
 const shouldShowColoredChips = computed(() => !hideColoredChip.value)
 const useRandomColor = computed(() => enableHashColors.value && props.enableHashColor)
+
+/** Names can hash to any colour, so work out what is readable on it. */
+function hashedText(name: string) {
+  return useRandomColor.value && shouldShowColoredChips.value ? { color: getReadableTextColor(getColorFromName(name)) } : undefined
+}
 </script>
 
 <template>
@@ -33,11 +39,17 @@ const useRandomColor = computed(() => enableHashColors.value && props.enableHash
     <div v-if="titleKey" class="text-caption text-grey">
       {{ $t(titleKey) }}
     </div>
-    <div class="d-flex flex-row flex-gap-column-small">
+    <div class="d-flex flex-row flex-gap-column-small" :title="tooltip?.(torrent)">
       <v-chip v-if="emptyValue" :color="color(torrent)" :variant="shouldShowColoredChips ? 'flat' : 'text'" size="small">
         {{ $t(emptyValueKey) }}
       </v-chip>
-      <v-chip v-else v-for="v in val" :color="useRandomColor ? getColorFromName(v) : color(torrent)" :variant="shouldShowColoredChips ? 'flat' : 'text'" size="small">
+      <v-chip
+        v-else
+        v-for="v in val"
+        :style="hashedText(v)"
+        :color="useRandomColor ? getColorFromName(v) : color(torrent)"
+        :variant="shouldShowColoredChips ? 'flat' : 'text'"
+        size="small">
         {{ v }}
       </v-chip>
     </div>

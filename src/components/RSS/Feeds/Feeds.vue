@@ -79,7 +79,7 @@ onUnmounted(() => {
 
       <v-bottom-sheet v-model="bottomSheetVisible" max-height="550">
         <template v-slot:activator="{ props }">
-          <v-btn class="fab" v-bind="props" color="accent" icon="mdi-format-list-bulleted" size="large" />
+          <v-btn :aria-label="$t('rssArticles.feeds.title')" class="fab" v-bind="props" color="accent" icon="mdi-format-list-bulleted" size="large" />
         </template>
         <FeedList
           @update="bottomSheetVisible = false"

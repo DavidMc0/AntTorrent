@@ -31,6 +31,9 @@ const walletStore = useWalletStore()
 
 const details = reactive(usePinDetails(props.hash))
 
+const titleId = `publish-title-${props.guid}`
+const promptId = `publish-prompt-${props.guid}`
+
 const attested = ref(false)
 const typed = ref('')
 const confirmWord = computed(() => t('autonomi.dialog.publish.typeWord'))
@@ -70,11 +73,10 @@ function close() {
 </script>
 
 <template>
-  <v-dialog v-model="isOpened" max-width="640">
+  <v-dialog v-model="isOpened" max-width="640" scrollable :aria-labelledby="titleId">
     <v-card>
-      <v-card-title class="d-flex align-center">
-        <v-icon class="mr-2" color="warning" icon="mdi-earth" />
-        {{ t('autonomi.dialog.publish.title') }}
+      <v-card-title :id="titleId" class="text-wrap wrap-anywhere">
+        {{ t('autonomi.dialog.publish.title', { name: details.torrent?.name ?? '' }) }}
       </v-card-title>
 
       <v-card-text v-if="details.torrent && details.hasUnfinishedPayment">
@@ -82,34 +84,41 @@ function close() {
       </v-card-text>
 
       <v-card-text v-else>
+        <p class="mb-3">{{ t('autonomi.dialog.publish.intro') }}</p>
+
         <PinSummary :details="details" />
 
         <v-alert type="warning" variant="tonal" density="compact" class="mb-3">
-          <p class="mb-2">{{ t('autonomi.dialog.publish.public') }}</p>
-          <p>{{ t('autonomi.dialog.publish.permanent') }}</p>
+          <div class="text-high-emphasis">
+            <strong>{{ t('autonomi.dialog.publish.before') }}</strong>
+            <ul class="pl-4 mt-1">
+              <li>{{ t('autonomi.dialog.publish.public') }}</li>
+              <li>{{ t('autonomi.dialog.publish.permanent') }}</li>
+              <li>{{ t('autonomi.dialog.publish.wallet') }}</li>
+            </ul>
+          </div>
         </v-alert>
 
-        <p class="text-grey text-body-2 mb-2">{{ t('autonomi.dialog.publish.wallet') }}</p>
-        <p class="text-grey text-body-2 mb-3">{{ t('autonomi.dialog.multipleApprovals') }}</p>
-
-        <v-checkbox
-          v-if="details.torrent"
-          v-model="attested"
-          density="compact"
-          hide-details
-          color="warning"
-          :label="t('autonomi.dialog.publish.attest', { name: details.torrent.name })" />
+        <v-checkbox v-if="details.torrent" v-model="attested" density="compact" hide-details color="autonomi" :label="t('autonomi.dialog.publish.attest')" />
 
         <template v-if="needsTypedConfirmation">
-          <p class="text-body-2 mt-4 mb-2">{{ t('autonomi.dialog.publish.typePrompt', { word: confirmWord }) }}</p>
-          <v-text-field v-model="typed" density="compact" variant="outlined" autocomplete="off" hide-details :placeholder="confirmWord" />
+          <p :id="promptId" class="text-body-2 mt-3 mb-2">{{ t('autonomi.dialog.publish.typePrompt', { word: confirmWord }) }}</p>
+          <v-text-field v-model="typed" :aria-labelledby="promptId" density="compact" variant="outlined" autocomplete="off" hide-details :placeholder="confirmWord" />
         </template>
       </v-card-text>
+
+      <div v-if="details.torrent && !details.hasUnfinishedPayment" class="d-flex align-center justify-space-between flex-gap px-6 pt-2 text-body-2">
+        <template v-if="!walletStore.isConnected">
+          <span>{{ t('autonomi.dialog.walletNeeded') }}</span>
+          <v-btn color="autonomi" variant="outlined" prepend-icon="mdi-wallet-outline" @click="walletStore.connect()">{{ t('autonomi.wallet.connect') }}</v-btn>
+        </template>
+        <span v-else class="text-medium-emphasis">{{ t('autonomi.dialog.multipleApprovals') }}</span>
+      </div>
 
       <v-card-actions>
         <v-spacer />
         <v-btn @click="close">{{ $t('common.cancel') }}</v-btn>
-        <v-btn v-if="!details.hasUnfinishedPayment" color="warning" variant="flat" :disabled="!canConfirm" @click="submit">
+        <v-btn v-if="!details.hasUnfinishedPayment" color="autonomi" variant="flat" :disabled="!canConfirm" @click="submit">
           {{ t('autonomi.dialog.publish.confirm') }}
         </v-btn>
       </v-card-actions>

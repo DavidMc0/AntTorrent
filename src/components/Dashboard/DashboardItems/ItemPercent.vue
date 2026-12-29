@@ -13,8 +13,9 @@ const val = computed(() => props.value(props.torrent))
     <div v-if="titleKey" class="text-caption text-grey">
       {{ $t(titleKey) }}
     </div>
-    <v-progress-linear :model-value="val" :max="1" :height="20" :color="color(torrent)" rounded="sm" style="width: 10em">
-      {{ formatPercent(val) }}
-    </v-progress-linear>
+    <div class="d-flex align-center flex-gap-column">
+      <v-progress-linear :aria-label="$t('torrent.properties.progress')" :model-value="val" :max="1" :height="8" :color="color(torrent)" rounded style="width: 6em" />
+      <span class="text-no-wrap">{{ formatPercent(val) }}</span>
+    </div>
   </div>
 </template>

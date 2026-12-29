@@ -121,7 +121,7 @@ watch(() => props.isActive, setupTimer)
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <template v-for="(tracker, index) in torrentTrackers">
       <v-divider v-if="index === 3" color="white" thickness="5" />
       <v-divider v-else-if="index > 0" class="mx-5" color="white" />
@@ -152,7 +152,7 @@ watch(() => props.isActive, setupTimer)
           <div class="d-flex flex-column" v-if="tracker.tier >= 0">
             <v-dialog v-model="editTrackerDialog.isVisible" max-width="750px">
               <template v-slot:activator="{ props }">
-                <v-btn v-bind="props" icon="mdi-pencil" variant="text" @click="openEditTrackerDialog(tracker)" />
+                <v-btn :aria-label="$t('common.edit')" v-bind="props" icon="mdi-pencil" variant="text" @click="openEditTrackerDialog(tracker)" />
               </template>
 
               <v-card>
@@ -180,7 +180,7 @@ watch(() => props.isActive, setupTimer)
                 </v-card-actions>
               </v-card>
             </v-dialog>
-            <v-btn color="red" icon="mdi-delete" variant="text" @click="removeTracker(tracker)" />
+            <v-btn :aria-label="$t('common.delete')" color="red" icon="mdi-delete" variant="text" @click="removeTracker(tracker)" />
           </div>
         </div>
       </v-list-item>
@@ -225,6 +225,11 @@ watch(() => props.isActive, setupTimer)
 </template>
 
 <style lang="scss" scoped>
+// The colours below are only readable at full strength.
+[class*='tracker-'] .v-list-item-subtitle {
+  opacity: 1;
+}
+
 [class*='v-theme--dark-'] {
   .tracker-disabled {
     color: darken(lightgrey, 5%);
@@ -249,11 +254,11 @@ watch(() => props.isActive, setupTimer)
 
 [class*='v-theme--light-'] {
   .tracker-disabled {
-    color: grey;
+    color: #616161;
   }
 
   .tracker-not_yet_contacted {
-    color: orange;
+    color: #a85800;
   }
 
   .tracker-working {
@@ -261,11 +266,11 @@ watch(() => props.isActive, setupTimer)
   }
 
   .tracker-not_working {
-    color: red;
+    color: #c62828;
   }
 
   .tracker-updating {
-    color: dodgerblue;
+    color: #1565c0;
   }
 }
 </style>

@@ -7,6 +7,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useTheme } from 'vuetify'
+import { VIEW_DEFAULTS_VERSION, viewDefaultsSerializer } from './viewDefaults'
 
 /**
  * AntTorrent: finished torrents start without the fields that only matter
@@ -20,6 +21,32 @@ function defaultDoneProperties(): PropertyData {
   return props
 }
 
+/** AntTorrent: the compact table's columns, after the name (spec §6.0 D6). */
+function defaultTableProperties(): PropertyData {
+  const shown: string[] = [
+    DashboardProperty.SIZE,
+    DashboardProperty.PROGRESS,
+    DashboardProperty.DOWNLOAD_SPEED,
+    DashboardProperty.UPLOAD_SPEED,
+    DashboardProperty.ETA,
+    DashboardProperty.SEEDS
+  ]
+  const props: PropertyData = JSON.parse(JSON.stringify(propsData))
+  for (const name of Object.keys(props)) {
+    props[name].active = shown.includes(name)
+  }
+  return props
+}
+
+const serializer = viewDefaultsSerializer((saved, from) => {
+  if (from < 1) saved._tableProperties = defaultTableProperties()
+  if (from < 2) {
+    saved.showSpeedGraph = false
+    saved.showSessionStat = false
+    saved.showAlltimeStat = false
+  }
+})
+
 export const useVueTorrentStore = defineStore(
   'vuetorrent',
   () => {
@@ -32,9 +59,9 @@ export const useVueTorrentStore = defineStore(
       dark: DarkLegacy.id
     })
     const showFreeSpace = ref(true)
-    const showSpeedGraph = ref(true)
-    const showSessionStat = ref(true)
-    const showAlltimeStat = ref(true)
+    const showSpeedGraph = ref(false)
+    const showSessionStat = ref(false)
+    const showAlltimeStat = ref(false)
     const showCurrentSpeed = ref(true)
     const showTrackerFilter = ref(false)
     const showSpeedInTitle = ref(false)
@@ -63,7 +90,8 @@ export const useVueTorrentStore = defineStore(
     const _busyGridProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
     const _doneGridProperties = ref<PropertyData>(defaultDoneProperties())
 
-    const _tableProperties = ref<PropertyData>(JSON.parse(JSON.stringify(propsData)))
+    const _tableProperties = ref<PropertyData>(defaultTableProperties())
+    const viewDefaults = ref(VIEW_DEFAULTS_VERSION)
 
     const isInfiniteScrollActive = computed(() => paginationSize.value === -1)
 
@@ -271,6 +299,7 @@ export const useVueTorrentStore = defineStore(
       doneGridProperties,
       _tableProperties,
       tableProperties,
+      viewDefaults,
       isInfiniteScrollActive,
       setLanguage,
       updateTheme,
@@ -293,9 +322,9 @@ export const useVueTorrentStore = defineStore(
         theme.light = LightLegacy.id
         theme.dark = DarkLegacy.id
         showFreeSpace.value = true
-        showSpeedGraph.value = true
-        showSessionStat.value = true
-        showAlltimeStat.value = true
+        showSpeedGraph.value = false
+        showSessionStat.value = false
+        showAlltimeStat.value = false
         showCurrentSpeed.value = true
         showTrackerFilter.value = false
         showSpeedInTitle.value = false
@@ -324,7 +353,7 @@ export const useVueTorrentStore = defineStore(
         _busyGridProperties.value = JSON.parse(JSON.stringify(propsData))
         _doneGridProperties.value = defaultDoneProperties()
 
-        _tableProperties.value = JSON.parse(JSON.stringify(propsData))
+        _tableProperties.value = defaultTableProperties()
       }
     }
   },
@@ -332,8 +361,8 @@ export const useVueTorrentStore = defineStore(
     persistence: {
       enabled: true,
       storageItems: [
-        { storage: localStorage, key: 'webuiSettings' },
-        { storage: backendStorage, key: 'webuiSettings', excludePaths: ['backendUrl', 'uiTitleCustom'] }
+        { storage: localStorage, key: 'webuiSettings', serializer },
+        { storage: backendStorage, key: 'webuiSettings', excludePaths: ['backendUrl', 'uiTitleCustom'], serializer }
       ]
     }
   }

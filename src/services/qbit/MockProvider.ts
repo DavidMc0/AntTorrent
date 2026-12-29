@@ -992,8 +992,14 @@ export default class MockProvider implements IProvider {
 
   /// TorrentsController ///
 
-  async getTorrents(_?: GetTorrentPayload): Promise<Torrent[]> {
-    return this.generateResponse({ result: demoTorrents() })
+  async getTorrents(payload?: GetTorrentPayload): Promise<Torrent[]> {
+    const torrents = demoTorrents()
+    const key = payload?.sort as keyof Torrent | undefined
+    if (key) {
+      torrents.sort((a, b) => (typeof a[key] === 'number' ? Number(a[key]) - Number(b[key]) : String(a[key]).localeCompare(String(b[key]))))
+      if (payload?.reverse) torrents.reverse()
+    }
+    return this.generateResponse({ result: torrents })
   }
 
   async getTorrentTrackers(hash: string): Promise<Tracker[]> {

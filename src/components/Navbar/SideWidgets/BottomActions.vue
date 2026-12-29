@@ -4,6 +4,7 @@ import ConnectionStatusDialog from '@/components/Dialogs/ConnectionStatusDialog.
 import { ConnectionStatus } from '@/constants/qbit'
 import { ThemeMode } from '@/constants/vuetorrent'
 import { useAppStore, useAuthStore, useDialogStore, useMaindataStore, useVueTorrentStore } from '@/stores'
+import { isTauri } from '@tauri-apps/api/core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -13,6 +14,9 @@ const appStore = useAppStore()
 const dialogStore = useDialogStore()
 const maindataStore = useMaindataStore()
 const vueTorrentStore = useVueTorrentStore()
+
+/** The desktop app signs in to its own qBittorrent, so logging out would only lock its user out. */
+const canLogOut = !isTauri()
 
 const isAltSpeedEnabled = computed(() => !!maindataStore.serverState?.use_alt_speed_limits)
 const connectionStatusIcon = computed(() => {
@@ -74,10 +78,10 @@ function openConfirmShutdownDialog() {
 
 <template>
   <v-row no-gutters>
-    <v-col class="d-flex justify-center">
+    <v-col v-if="canLogOut" class="d-flex justify-center">
       <v-tooltip :text="t('navbar.side.bottom_actions.logout')" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn variant="plain" icon="mdi-exit-to-app" v-bind="props" @click="logout" />
+          <v-btn :aria-label="t('navbar.side.bottom_actions.logout')" variant="plain" icon="mdi-exit-to-app" v-bind="props" @click="logout" />
         </template>
       </v-tooltip>
     </v-col>
@@ -86,6 +90,7 @@ function openConfirmShutdownDialog() {
       <v-tooltip :text="t('navbar.side.bottom_actions.alt_speed')" location="top">
         <template v-slot:activator="{ props }">
           <v-btn
+            :aria-label="t('navbar.side.bottom_actions.alt_speed')"
             variant="plain"
             :color="isAltSpeedEnabled ? 'accent' : undefined"
             :icon="isAltSpeedEnabled ? 'mdi-speedometer-slow' : 'mdi-speedometer'"
@@ -98,7 +103,7 @@ function openConfirmShutdownDialog() {
     <v-col class="d-flex justify-center">
       <v-tooltip :text="connectionStatusText" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn variant="plain" :icon="connectionStatusIcon" v-bind="props" @click="openConnectionStatusDialog" />
+          <v-btn :aria-label="connectionStatusText" variant="plain" :icon="connectionStatusIcon" v-bind="props" @click="openConnectionStatusDialog" />
         </template>
       </v-tooltip>
     </v-col>
@@ -106,7 +111,12 @@ function openConfirmShutdownDialog() {
     <v-col class="d-flex justify-center">
       <v-tooltip :text="t('navbar.side.bottom_actions.dark_mode', vueTorrentStore.theme.mode)" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn variant="plain" :icon="themeIcon" v-bind="props" @click="vueTorrentStore.toggleTheme()" />
+          <v-btn
+            :aria-label="t('navbar.side.bottom_actions.dark_mode', vueTorrentStore.theme.mode)"
+            variant="plain"
+            :icon="themeIcon"
+            v-bind="props"
+            @click="vueTorrentStore.toggleTheme()" />
         </template>
       </v-tooltip>
     </v-col>
@@ -115,7 +125,7 @@ function openConfirmShutdownDialog() {
     <v-col class="d-flex justify-center">
       <v-tooltip :text="t('navbar.side.bottom_actions.shutdown')" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn block color="error" rounded="0" v-bind="props" @click="openConfirmShutdownDialog">
+          <v-btn :aria-label="t('navbar.side.bottom_actions.shutdown')" block color="error" rounded="0" v-bind="props" @click="openConfirmShutdownDialog">
             <v-icon size="x-large">mdi-power</v-icon>
           </v-btn>
         </template>

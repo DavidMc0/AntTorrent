@@ -115,7 +115,7 @@ onBeforeMount(async () => {
     <v-card>
       <v-card-title>
         <v-toolbar color="transparent" :title="$t(`dialogs.rss.rule.title.${initialRule ? 'edit' : 'create'}`)">
-          <v-btn icon="mdi-close" @click="close" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" @click="close" />
         </v-toolbar>
       </v-card-title>
       <v-card-text>

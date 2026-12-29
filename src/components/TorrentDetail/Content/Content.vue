@@ -93,7 +93,7 @@ function resume() {
         @click="isTimerActive ? pause() : resume()" />
     </div>
 
-    <v-virtual-scroll id="tree-root" :items="flatTree" :height="height" item-height="68" class="pa-2">
+    <v-virtual-scroll id="tree-root" tabindex="0" :items="flatTree" :height="height" item-height="68" class="pa-2">
       <template #default="{ item }">
         <ContentNode
           :opened-items="openedItems"

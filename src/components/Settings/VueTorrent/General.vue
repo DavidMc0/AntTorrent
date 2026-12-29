@@ -7,6 +7,7 @@ import { Github } from '@/services/Github'
 import { useAppStore, useDialogStore, useHistoryStore, useVueTorrentStore } from '@/stores'
 import { clearLocalSettings } from '@/stores/useAutonomiStore'
 import { DarkRedesigned, DarkLegacy, LightRedesigned, LightLegacy } from '@/themes'
+import { isTauri } from '@tauri-apps/api/core'
 import { computed, onBeforeMount, readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue3-toastify'
@@ -17,6 +18,9 @@ const historyStore = useHistoryStore()
 const vueTorrentStore = useVueTorrentStore()
 const dialogStore = useDialogStore()
 const reloadGuard = useReloadGuard()
+
+/** For a VueTorrent backend server, which the desktop app has no use for. */
+const hasBackendUrl = !isTauri()
 
 const github = new Github()
 
@@ -142,8 +146,8 @@ onBeforeMount(() => {
 </script>
 
 <template>
-  <v-list>
-    <v-list-subheader>{{ t('settings.vuetorrent.general.tip') }}</v-list-subheader>
+  <v-list role="group" tabindex="-1">
+    <v-list-subheader>{{ t('autonomi.settings.tip') }}</v-list-subheader>
 
     <v-list-item>
       <v-row>
@@ -255,7 +259,7 @@ onBeforeMount(() => {
           <v-text-field v-model="vueTorrentStore.dateFormat" :placeholder="defaultDateFormat" hint="using Dayjs" :label="t('settings.vuetorrent.general.dateFormat')" />
         </v-col>
 
-        <v-col cols="12" md="6">
+        <v-col v-if="hasBackendUrl" cols="12" md="6">
           <v-text-field
             v-model="vueTorrentStore.backendUrl"
             :label="t('settings.vuetorrent.general.backendUrl')"

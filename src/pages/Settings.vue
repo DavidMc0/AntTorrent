@@ -15,6 +15,7 @@ import WebUI from '@/components/Settings/WebUI.vue'
 import { useReloadGuard } from '@/composables'
 import { backend } from '@/services/backend'
 import { useDialogStore, usePreferenceStore, useVueTorrentStore } from '@/stores'
+import { isTauri } from '@tauri-apps/api/core'
 import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -27,15 +28,18 @@ const preferenceStore = usePreferenceStore()
 const vuetorrentStore = useVueTorrentStore()
 const reloadGuard = useReloadGuard()
 
+/** The desktop app owns its qBittorrent's WebUI: changing its port or password there would cut the app off. */
+const hasWebUiTab = !isTauri()
+
 const tabs = [
-  { text: t('settings.tabs.vuetorrent.title'), value: 'vuetorrent' },
+  { text: t('autonomi.settings.appearance'), value: 'vuetorrent' },
   { text: t('settings.tabs.behavior'), value: 'behavior' },
   { text: t('settings.tabs.downloads'), value: 'downloads' },
   { text: t('settings.tabs.connection'), value: 'connection' },
   { text: t('settings.tabs.speed'), value: 'speed' },
   { text: t('settings.tabs.bittorrent'), value: 'bittorrent' },
   { text: t('settings.tabs.rss'), value: 'rss' },
-  { text: t('settings.tabs.webui'), value: 'webui' },
+  ...(hasWebUiTab ? [{ text: t('settings.tabs.webui'), value: 'webui' }] : []),
   { text: t('settings.tabs.tagsAndCategories'), value: 'tagsAndCategories' },
   { text: t('settings.tabs.advanced'), value: 'advanced' }
 ]
@@ -102,7 +106,7 @@ function updateTabHandle() {
     if (tabRouteParam === 'vuetorrent' && subtabRouteParam) {
       innerTabV.value = subtabRouteParam
     }
-    tab.value = tabRouteParam
+    tab.value = tabRouteParam === 'webui' && !hasWebUiTab ? 'vuetorrent' : tabRouteParam
   }
 }
 
@@ -130,8 +134,8 @@ onBeforeUnmount(() => {
       </v-col>
       <v-col>
         <div class="d-flex justify-end">
-          <v-btn color="accent" icon="mdi-content-save" variant="plain" @click="saveSettings" />
-          <v-btn icon="mdi-close" variant="plain" @click="goHome" />
+          <v-btn :aria-label="$t('common.save')" color="accent" icon="mdi-content-save" variant="plain" @click="saveSettings" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" variant="plain" @click="goHome" />
         </div>
       </v-col>
     </v-row>
@@ -189,7 +193,7 @@ onBeforeUnmount(() => {
         <RSS />
       </v-window-item>
 
-      <v-window-item value="webui">
+      <v-window-item v-if="hasWebUiTab" value="webui">
         <WebUI />
       </v-window-item>
 

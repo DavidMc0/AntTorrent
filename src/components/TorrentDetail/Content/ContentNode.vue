@@ -71,7 +71,8 @@ function getNodeColor(node: TreeNode) {
   }
 
   const progress = node.progress
-  return progress === 1 ? 'green' : ''
+  // The theme's green, which is dark enough to read on a light background.
+  return progress === 1 ? 'ratio-good' : ''
 }
 
 function getNodeDeepCount(node: TreeNode) {
@@ -142,7 +143,7 @@ function getNodeSubtitle(node: TreeNode) {
         <v-icon v-else-if="node.priority === FilePriority.DO_NOT_DOWNLOAD" color="grey">mdi-cancel</v-icon>
       </div>
     </div>
-    <v-progress-linear :model-value="node.progress" :max="1" :color="getNodeColor(node)" rounded="sm" />
+    <v-progress-linear :aria-label="node.name" :model-value="node.progress" :max="1" :color="getNodeColor(node)" rounded="sm" />
   </div>
 </template>
 
