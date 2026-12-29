@@ -835,7 +835,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "ant-gui"
+name = "ant-merkle"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ce758c01a51171003dce5fe999b7c7021e2e7322404884a9b6f9e9f1bd9235d"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
+name = "ant-protocol"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "28e38869b71a547db27d565d6256c371ec410700d646e0eb7b683684cdaa93de"
+dependencies = [
+ "blake3",
+ "bytes",
+ "evmlib",
+ "hex",
+ "postcard",
+ "rmp-serde",
+ "saorsa-core",
+ "saorsa-pqc",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "anttorrent"
 version = "0.1.0"
 dependencies = [
  "ant-core",
@@ -872,34 +900,6 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "zip 2.4.2",
-]
-
-[[package]]
-name = "ant-merkle"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ce758c01a51171003dce5fe999b7c7021e2e7322404884a9b6f9e9f1bd9235d"
-dependencies = [
- "sha2",
-]
-
-[[package]]
-name = "ant-protocol"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28e38869b71a547db27d565d6256c371ec410700d646e0eb7b683684cdaa93de"
-dependencies = [
- "blake3",
- "bytes",
- "evmlib",
- "hex",
- "postcard",
- "rmp-serde",
- "saorsa-core",
- "saorsa-pqc",
- "serde",
- "tokio",
- "tracing",
 ]
 
 [[package]]

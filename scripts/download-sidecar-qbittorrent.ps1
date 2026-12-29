@@ -10,9 +10,14 @@
 # mismatch against the API version VueTorrent targets fails silently at
 # runtime rather than at build time.
 #
+# The installer is checked against a SHA-256 before it is run. For the pinned
+# version the hash is below, in git, so a file swapped on the server is refused.
+# Any other version needs its hash in QBIT_SHA256.
+#
 # Usage:
 #   .\scripts\download-sidecar-qbittorrent.ps1                     # pinned release
-#   $env:QBIT_TAG = "release-5.2.2"; .\scripts\download-sidecar-qbittorrent.ps1
+#   $env:QBIT_TAG = "release-5.2.3"; $env:QBIT_SHA256 = "<sha-256>"
+#   .\scripts\download-sidecar-qbittorrent.ps1                     # another release
 $ErrorActionPreference = "Stop"
 
 $GuiDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -32,9 +37,19 @@ if ($CrossTarget -notlike "*windows*") {
 # the pin here is the supported way to move, so the bundled binary's version
 # is always recorded in git rather than being whatever GitHub served that day.
 $QbitPinnedTag = "release-5.2.2"
+# SHA-256 of the pinned _lt20_x64_setup.exe, as published by qBittorrent on its
+# download page for 5.2.2 (`hash_qt6_lt20`). That page only lists the current
+# release, so this links to its source at the 5.2.2 release commit:
+# https://github.com/qbittorrent/qBittorrent-website/blob/e3838fec0d4fd3094079372b533408e156501ed2/src/download.liquid
+# Replace it together with the tag above.
+$QbitPinnedSha256 = "99e0168207514f2a0afe91262229e8348f511b5be50bd27e06601781f11c1e26"
 $QbitTag = $env:QBIT_TAG
 if (-not $QbitTag) {
     $QbitTag = $QbitPinnedTag
+}
+$Expected = if ($QbitTag -eq $QbitPinnedTag) { $QbitPinnedSha256 } else { $env:QBIT_SHA256 }
+if (-not $Expected) {
+    throw "$QbitTag is not the pinned release, so QBIT_SHA256 must be set to the SHA-256 qBittorrent publishes for its installer."
 }
 Write-Host "Using qBittorrent $QbitTag"
 $QbitVersion = $QbitTag -replace "^release-", ""
@@ -52,6 +67,12 @@ try {
     Write-Host "Downloading $Asset from $QbitTag"
     $InstallerPath = Join-Path $TmpDir $Asset
     Invoke-WebRequest -Uri $Url -OutFile $InstallerPath -UseBasicParsing
+
+    $Actual = (Get-FileHash -Algorithm SHA256 $InstallerPath).Hash
+    if ($Actual -ne $Expected) {
+        throw "SHA-256 mismatch for ${Asset}: expected $Expected, got $Actual. The installer was not run."
+    }
+    Write-Host "SHA-256 verified: $Actual"
 
     # NSIS silent install: /S suppresses all UI, /D=<dir> must be the last
     # argument, an absolute path, and unquoted (NSIS reads the remainder of

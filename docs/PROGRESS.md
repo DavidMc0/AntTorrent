@@ -89,8 +89,8 @@ Dependabot alerts and private vulnerability reporting on. Spec §6.0 gained
 **Before the first downloadable build**, not before going public:
 - Get Autonomi's one-line confirmation of ant-ui's licence (§9.7). (2026-12-29:
   ask now, as the client-only preview depends on the answer.)
-- The Windows program is still called `ant-gui.exe`, the same name as the
-  official app's. Rename it before building an installer.
+- ~~The Windows program is still called `ant-gui.exe`, the same name as the
+  official app's.~~ Renamed to `anttorrent.exe` on 2026-12-29.
 
 **2026-11-16: the Merkle under-replication finding is explained**, and
 `multibatch` has run (entries below).

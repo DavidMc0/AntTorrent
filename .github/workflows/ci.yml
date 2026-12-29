@@ -8,8 +8,6 @@ permissions:
   contents: read
 
 jobs:
-  # The Rust side is not built here yet: it needs the sidecar binaries and, on
-  # Linux, the platform support that is still to come.
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -21,3 +19,64 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build # type-checks with vue-tsc first
+
+  # Compiles and tests the Rust side and builds an unsigned installer. Windows
+  # only: there is no qBittorrent sidecar for Linux or macOS yet. Uses no
+  # secrets, so updater artifacts (which need the signing key) are turned off.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustc -vV
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      # Both scripts check a SHA-256 pinned in this repo. tauri-build needs the
+      # sidecars in place even for `cargo test`.
+      - name: Download the ant sidecar
+        run: .\scripts\download-sidecar.ps1
+      - name: Download the qBittorrent sidecar
+        run: .\scripts\download-sidecar-qbittorrent.ps1
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --lib --locked
+      - name: Clippy (advisory)
+        working-directory: src-tauri
+        continue-on-error: true
+        run: cargo clippy --lib --locked
+      - name: Build the installer
+        shell: bash
+        run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Check the installer
+        run: |
+          $files = Get-ChildItem src-tauri/target/release/bundle -Recurse -File
+          $files | ForEach-Object { "$($_.Length)  $($_.FullName)" }
+          $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one NSIS installer, found $($setup.Count)" }
+          if ($files | Where-Object Extension -in '.msi', '.sig') { throw "Unexpected MSI or updater signature" }
+          "SHA-256 $((Get-FileHash $setup[0]).Hash)"
+
+          $dir = "$env:RUNNER_TEMP\AntTorrent"
+          $proc = Start-Process $setup[0] -ArgumentList '/S', "/D=$dir" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with $($proc.ExitCode)" }
+          Get-ChildItem $dir -Recurse -File | ForEach-Object { "$($_.Length)  $($_.FullName)" }
+          foreach ($exe in 'anttorrent.exe', 'ant.exe', 'qbittorrent.exe') {
+            if (-not (Test-Path "$dir\$exe")) { throw "$exe was not installed" }
+          }
+          if (Test-Path "$dir\ant-gui.exe") { throw "ant-gui.exe was installed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AntTorrent-windows-x64-unsigned
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
