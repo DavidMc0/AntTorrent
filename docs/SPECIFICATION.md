@@ -1,12 +1,12 @@
 # AntTorrent — Product Specification
 
-**Version 1.3** · BitTorrent client with permanent Autonomi archival, node-based earnings, and decentralised discovery through per-publisher feeds.
+**Version 1.4** · BitTorrent client with permanent Autonomi archival, node-based earnings, and decentralised discovery through per-publisher feeds.
 
 | Field | Value |
 |---|---|
-| Version | **1.3 (2026-11-10)** — Roadmap review (requested by the owner). **§6.0 is new and governs phase order and scope**: every publish carries the torrent's metadata; a new Phase 6.5 covers publish UX, retrieval and share links ahead of nodes; qBittorrent's own recheck replaces the custom content verifier; Phase 7 is reduced; x0x gossip moves out of Phase 9b into an optional Phase 9c; BEP 44 is removed. The owner confirmed all of it on 2026-11-10. Superseded designs and the records of finished phases moved to `docs/archive/SPECIFICATION-archive.md`. Earlier revision notes (v1.1, v1.2) are in `docs/archive/SPECIFICATION-archive.md`. |
+| Version | **1.4 (2026-12-29)** — The owner's locked decisions for the next stage, in **§6.0 D1–D12**: metadata inside the manifest, a single small file stored standalone, the daemon started only on first use, Autonomi lookup on request only, "permanent copy" naming, the compact table default and a client-only preview milestone. The plan is in `docs/plan/next-stage-plan.md`. Superseded passages are marked in place. **Previously 1.3 (2026-11-10)** — Roadmap review (requested by the owner). **§6.0 is new and governs phase order and scope**: every publish carries the torrent's metadata; a new Phase 6.5 covers publish UX, retrieval and share links ahead of nodes; qBittorrent's own recheck replaces the custom content verifier; Phase 7 is reduced; x0x gossip moves out of Phase 9b into an optional Phase 9c; BEP 44 is removed. The owner confirmed all of it on 2026-11-10. Superseded designs and the records of finished phases moved to `docs/archive/SPECIFICATION-archive.md`. Earlier revision notes (v1.1, v1.2) are in `docs/archive/SPECIFICATION-archive.md`. |
 | Status | In development. Phases 1–5 complete; Phase 6 in progress (see BUILD STATUS below). |
-| Prepared | 17 June 2026 · v0.9 revision 7 July 2026 · v1.0 revision 25 July 2026 · v1.1 revision 25 July 2026 · v1.2 revision 1 November 2026 · **v1.3 revision 10 November 2026** |
+| Prepared | 17 June 2026 · v0.9 revision 7 July 2026 · v1.0 revision 25 July 2026 · v1.1 revision 25 July 2026 · v1.2 revision 1 November 2026 · v1.3 revision 10 November 2026 · **v1.4 revision 29 December 2026** |
 | Audience | Claude Code / AI-assisted development |
 | Licence | All source projects GPL-3.0 (x0x is MIT/Apache-2.0) — confirm compatibility before release |
 
@@ -22,12 +22,14 @@
 > **Phase 6** — IN PROGRESS: backend and frontend built, on ant-core **0.15.0** / ant-cli 0.3.13 since 2026-11-07. Pay-and-store is verified on devnet: the hybrid manifest, dual beacons for hybrid torrents, resumable storing after payment, and a real qBittorrent torrent published through the dialog. Mainnet has not spent ANT yet. See `docs/PROGRESS.md`.
 > **Phase 6 devnet publish test** — PASSED 2026-09-27 (100 KB to 300 MB, wave-batch and Merkle, all byte-identical). See `docs/PROGRESS.md`.
 > **Discovery decision (2026-11-01)** — per-publisher Autonomi pointers replace EBR. See **§8.0**.
-> **NEXT ACTION:** finish **Phase 6**.
+> **NEXT ACTION (2026-12-29):** follow the PR list in [`docs/plan/next-stage-plan.md`](plan/next-stage-plan.md), section 6. The **client-only preview** is the first milestone. Payment safety, the Tauri-free core and format v1 (§6.0 D1, D2, D8, D9) all come before mainnet acceptance.
+>
+> ~~**NEXT ACTION:** finish **Phase 6**.~~ (Superseded 2026-12-29 by the line above. The list is kept as a record.)
 > 1. ~~Bump to the current Autonomi stack (**ant-core 0.14.0 / ant-cli 0.3.12 / ant-node 0.23.1**).~~ **DONE 2026-11-01** — devnet suite re-run green on 0.14, every figure identical to 0.10 (see `docs/PROGRESS.md`).
 > 2. ~~Implement the **hybrid manifest** publish format and the cheaper-payment-mode rule (§4.1) on devnet.~~ **DONE 2026-11-01** — devnet suite green on 10 and 25 nodes (see `docs/PROGRESS.md`).
 > 3. ~~Bump to ant-core 0.15.0 / ant-cli 0.3.13 / ant-node 0.24.0; dual beacons for hybrid torrents (§4.3); qBittorrent libtorrent 2.0 build; resumable storing after payment; publish through the real dialog on devnet.~~ **DONE 2026-11-07** (see `docs/PROGRESS.md`).
 > 4. Investigate the Merkle under-replication finding of 2026-11-07 (`docs/PROGRESS.md`), then run multi-batch Merkle (>256 chunks) on the 25-node devnet — the `multibatch` suite case; never yet run.
-> 5. ~~**(v1.3)** Put the torrent's metadata in every publish (§6.0 R1).~~ **DONE 2026-12-12**, devnet suite green (§6.0, "As built").
+> 5. ~~**(v1.3)** Put the torrent's metadata in every publish (§6.0 R1).~~ **DONE 2026-12-12**, devnet suite green (§6.0, "As built"). **To be redone inside the manifest** (2026-12-29, §6.0 D1).
 > 6. ~~**(2026-12-12)** Stop using raw chunks (§6.0 R0).~~ **DONE 2026-12-12** with R1.
 > 7. Mainnet acceptance (the rest of Phase 6), then Phase 6.5.
 >
@@ -36,6 +38,8 @@
 > 7. **(v1.3)** Then **Phase 6.5** — publish UX, retrieval and share links (§6.0), ahead of Phase 7.
 >
 > **Roadmap revised in v1.3 (2026-11-10) — read §6.0 before any phase brief from Phase 6 onward.**
+>
+> ⚠ **One decision is open before mainnet (2026-12-29):** whether to keep reserving the `.anttorrent` folder name (§6.0 D12).
 >
 > **Blocking decisions raised by the v1.1 reconciliation — resolve these before the phase named:**
 > | Decision | §  | Needed before |
@@ -85,7 +89,7 @@ The document is organised as follows:
 ### 1.1 The product
 
 AntTorrent is a desktop BitTorrent client with three capabilities layered on top of familiar torrent functionality:
-- Permanent archival — the ability to pin any completed download to the Autonomi decentralised storage network, where it will exist permanently, content-addressed, and retrievable by anyone with the address.
+- Permanent archival (called a **"permanent copy"** in the interface since 2026-12-29, §6.0 D5; read "pin" throughout this document as "publish a permanent copy") — the ability to pin any completed download to the Autonomi decentralised storage network, where it will exist permanently, content-addressed, and retrievable by anyone with the address.
 - Node-based earnings — the ability to run one or more Autonomi network nodes from within the same application, earning ANT tokens as rewards for contributing storage and bandwidth to the network.
 - Decentralised discovery — every pin automatically writes a community index entry, a gossip announcement, and a fast-lookup beacon, so other users can discover and verify Autonomi availability without central infrastructure.
 
@@ -107,6 +111,8 @@ Autonomi features are additive and optional. A user can ignore the Autonomi colu
 4. I find a torrent with zero seeders. AntTorrent checks automatically — the beacon confirms something exists, then reads the per-infohash register and returns the Autonomi content address directly. I retrieve the file without seeders and without manual searching.
 5. I share a torrent with a friend who uses AntTorrent. They open the magnet link, the app checks the beacon and register, finds the permanent copy, and they can download it from Autonomi even though I'm offline.
 
+> ⛔ **Superseded in part (2026-12-29, §6.0 D4):** the automatic checks in stories 4 and 5. AntTorrent looks on Autonomi only when the user asks, and never for private torrents. A share link needs no lookup, because it carries the address.
+>
 > ℹ Note (v1.3): story 5 becomes fully deliverable in Phase 6.5 through a share link that carries the Autonomi address (§6.0 R6–R7), with no discovery layer. Story 4 stays PARTIAL as described below.
 >
 > ℹ Note (v1.2): the per-infohash EBR register these stories leaned on is dropped (§8.0). Story 4's "reads the per-infohash register" now reads "looks the infohash up in the cache of known publisher feeds"; resolution is beacon → known feeds → x0x gossip. The note below still holds: stories 4 and 5 are PARTIAL, and a publisher the user has never heard of cannot be found without gossip.
@@ -122,7 +128,7 @@ AntTorrent is a single native desktop application distributed as a standard inst
 | Binary | Role | How managed | Required? |
 |---|---|---|---|
 | qBittorrent (bundled as `qbittorrent`) | BitTorrent client. Handles all P2P downloading, seeding, tracker communication. Run windowless via `General\StartMinimized=true`, not via a headless build — see the naming note below. | Tauri sidecar — auto-started on app launch, killed on quit | Core — app cannot function without it |
-| ant (from ant-client) | Manages Autonomi network connectivity, node process lifecycle, exposes REST API on localhost for node ops. | Tauri sidecar — auto-started on app launch, killed on quit | Core — upload and nodes require it |
+| ant (from ant-client) | Manages Autonomi network connectivity, node process lifecycle, exposes REST API on localhost for node ops. | Tauri sidecar — ~~auto-started on app launch, killed on quit~~ **superseded 2026-12-29 (§6.0 D3): started only on first use; stopped on exit only if this session started it and no nodes need it** | ~~Core — upload and nodes require it~~ Node management only; publishing uses ant-core in the app |
 | antnode (from ant-node) | The actual P2P storage node binary. One or more instances run per user node. Managed by the ant daemon. | Child process of ant daemon — started/stopped via daemon REST API | Optional — only when user runs nodes |
 | x0xd (from x0x) | Post-quantum gossip network daemon. Enables real-time discovery: publishing and receiving pin announcements. Falls back gracefully if unavailable. | Tauri sidecar — auto-started on app launch, killed on quit | Optional — discovery degrades to DHT fallback without it |
 
@@ -165,13 +171,13 @@ Tauri's sidecar feature bundles external binaries inside the installer and manag
 - ant — the Autonomi daemon binary, bundled at src-tauri/binaries/ant-<target-triple> (identical to how ant-ui bundles it today)
 - x0xd — the x0x gossip daemon binary, bundled at src-tauri/binaries/x0xd-<target-triple>
 
-All three are started from lib.rs on app launch. qBittorrent and ant are killed on app quit; x0xd is also killed on quit. qBittorrent requires a config file pre-written on first launch to accept its legal disclaimer before the process starts. x0xd creates its own data directory on first launch; lib.rs reads api.port and api-token from that directory to authenticate Rust-side requests.
+~~All three are started from lib.rs on app launch. qBittorrent and ant are killed on app quit; x0xd is also killed on quit.~~ **Superseded (2026-12-29, §6.0 D3):** qBittorrent is started from lib.rs on app launch and killed on quit, and so is x0xd if it is ever built (Phase 9c). The `ant` daemon is started only on first use, and stopped on exit only if this session started it and no nodes need it. qBittorrent requires a config file pre-written on first launch to accept its legal disclaimer before the process starts. x0xd creates its own data directory on first launch; lib.rs reads api.port and api-token from that directory to authenticate Rust-side requests.
 
 > ℹ **Resolved (v1.1). The torrent sidecar is named `qbittorrent`, not `qbittorrent-nox`.** Earlier revisions called it `qbittorrent-nox` throughout. That name is wrong on two counts and has been removed from this document. (1) There is no upstream `qbittorrent-nox` build for Windows — the Windows release is the GUI build, `qbittorrent.exe`, made windowless by `General\StartMinimized=true` in the pre-written config (verified in Phase 2a by the absence of a `MainWindowTitle` on the running process). (2) The Tauri sidecar base name must be platform-neutral, because `externalBin` resolves `binaries/<name>-<target-triple>` from a single entry across all platforms. The bundled name is therefore `qbittorrent` on every platform, whatever the upstream release filename happens to be, and the download scripts rename to it. Where a genuinely headless build is used (Linux/macOS, once acquisition is resolved), it is still bundled as `qbittorrent`.
 
 Build-order note (v0.9): x0xd remains an optional sidecar in the final architecture as described above, but it is bundled and wired in Phase 9b — not Phase 2. The POC ships with two sidecars (qbittorrent and ant); nothing in the POC depends on x0xd.
 
-> ✅ Claude Code — tip: When implementing sidecar management in lib.rs, model the qBittorrent sidecar identically to how ant-ui manages the ant sidecar. For x0xd, follow the same pattern. All three sidecars should be managed consistently: start on launch, kill on quit, log stderr, handle crash restart with backoff.
+> ✅ Claude Code — tip: When implementing sidecar management in lib.rs, model the qBittorrent sidecar identically to how ant-ui manages the ant sidecar. For x0xd, follow the same pattern. ~~All three sidecars should be managed consistently: start on launch, kill on quit, log stderr, handle crash restart with backoff.~~ **Superseded for `ant` (2026-12-29, §6.0 D3):** start-on-launch and kill-on-quit apply to qBittorrent and x0xd, not to the `ant` daemon.
 
 ### 2.5 Wallet and payment architecture
 
@@ -212,6 +218,8 @@ AntTorrent must pass the qBittorrent user test: open it, feel at home. Every tor
 
 ### 3.2 Application layout
 
+> ℹ **2026-12-29 (§6.0 D5, D6; plan section 5):** the transfers list defaults to a **compact table**: Name, Size, Progress with status, Down, Up, Time left, Seeds. There is no Autonomi column by default; a row with a permanent copy shows a status icon. The sidebar entry is "Permanent copies" and the detail tab "Permanent copy". The wallet button shows only when connected or on the Permanent copies page. Where the text below or §3.3 differs, it is superseded.
+
 Standard four-zone torrent client layout:
 - Toolbar — top. Standard torrent actions (Add, Magnet, Resume, Pause, Delete) on the left. Wallet status and node earnings indicator on the far right.
 - Sidebar — left. Standard filter categories (Status, Categories, Tags, Trackers) plus a new 'Autonomi' section below them.
@@ -221,6 +229,8 @@ Standard four-zone torrent client layout:
 - Status bar — bottom. Standard stats plus a right-aligned note showing pinned file count.
 
 ### 3.3 Autonomi additions — complete list
+
+> ⛔ **Superseded in part (2026-12-29):** the "Pin" and "Pinned" wording below becomes "Publish" and "permanent copy" (§6.0 D5). "Available on Autonomi" is never filled in by an automatic beacon check (§6.0 D4).
 
 | Element | Location | Behaviour |
 |---|---|---|
@@ -246,6 +256,8 @@ Standard four-zone torrent client layout:
 ### 3.5 Pin to Autonomi flow (full detail)
 
 > ℹ **v1.3:** steps 4–7 change shape in Phase 6.5 (§6.0 R2–R4): an instant estimate needs no wallet, preparing runs in the background with progress on the row badge, and the wallet is asked for only at payment. The safety wall in the resolved block below is unchanged.
+
+> ℹ **2026-12-29:** the action is **"Publish a permanent copy"** (§6.0 D5). It is reached from the detail tab and the row menu, not from a badge repeated on every completed row (plan section 5).
 
 1. Torrent reaches 100% download completion.
 2. The Autonomi column badge changes from blank to 'Pin to Autonomi'.
@@ -281,7 +293,9 @@ When a completed torrent in the transfers list has beacon status 'available', th
 6. Verify downloaded content against the torrent infohash (mandatory — see Section 4.3). If verification fails: show error 'Retrieved content does not match the expected torrent. This may indicate a malicious pin. Content has been discarded.' Log the certificate_address as suspect in useDiscoveryStore.signerReputation.
 7. If verification passes: show the torrent in the transfers list with a teal 'Retrieved from Autonomi' badge. The file is saved to the download directory. The transfer is treated as complete — no qBit seeder involvement.
 
-Background beacon checking schedule: beacons are checked automatically (1) when a torrent completes downloading, and (2) on app startup for all completed torrents not already pinned or retrieved, rate-limited to 1 check per second. Results are cached in useDiscoveryStore.beaconCache — a beacon confirmed as 'available' is never rechecked (monotonic).
+> ⛔ **Superseded (2026-12-29, §6.0 D4): there is no background beacon checking.** Beacons are checked only when the user asks, and never for private torrents. The paragraph below is history.
+
+~~Background beacon checking schedule: beacons are checked automatically (1) when a torrent completes downloading, and (2) on app startup for all completed torrents not already pinned or retrieved, rate-limited to 1 check per second. Results are cached in useDiscoveryStore.beaconCache — a beacon confirmed as 'available' is never rechecked (monotonic).~~
 
 ### 3.7 Interrupted upload handling
 
@@ -305,6 +319,8 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 > ⛔ **Resolved (2026-11-01, owner decision) — every publish is a hybrid manifest. This supersedes the tar-only block above, except that the deterministic tar survives as the small-file bundle.** It uses ADR-0006's `.ant` manifest format (ant-client 0.3.11+, `ant_core::data::manifest`).
 >
 > ℹ **Superseded in part (2026-12-12, §6.0 R0):** the manifest is stored as a **public file**, not a raw chunk; its address is still the torrent's published address. Read "manifest chunk" below as "manifest file", and point 1's 1-chunk cost as about 4 chunks.
+>
+> ⛔ **Superseded in part (2026-12-29, §6.0 D1, D2, D10):** the manifest also carries the torrent's metadata and explicit `format` and `paths` versions. A single small file is stored standalone, with no bundle (point 3). Entry paths come from the verified metadata, not qBittorrent's file names (point 4 and its "As built" note), and files are found on disk by the padding-aware index.
 >
 > 1. **One manifest per torrent.** Its `torrent` field carries the v1 and/or v2 infohash. It is stored as **one raw chunk** via `chunk_put` (1 chunk; a manifest over ~4 MiB, i.e. tens of thousands of entries, falls back to a public file). **The manifest chunk's address is the torrent's published address**: it is what useAutonomiStore records and what the certificate's `autonomi_address` names.
 > 2. **Large files stand alone.** Every file of at least `SPLIT_THRESHOLD` = **128 MiB** is published as its own public file, with a `Public { address }` entry plus `path`, `size` and `sha256`.
@@ -346,7 +362,7 @@ The qBittorrent API returns a content_path field for each torrent — the local 
 > - **`retrieve_publish`** fetches a publish by its manifest address and lays out the files (ant-core's `extract_manifest`, SHA-256 checked, then the bundle unpacked). It is the start of §3.6's retrieval; not yet in the UI, and not yet verified against piece hashes (§4.3).
 > - **`wallet_publish` is removed:** unused, and it published the old tar-only format.
 
-> ⛔ **v1.3 (§6.0 R1, confirmed by the owner 2026-11-10) — the publish also carries the torrent's metadata**, as a tracker-less `.torrent` inside the bundle. Without it a magnet with no peers cannot be retrieved: the path sanitiser in point 4 and the verification in §4.3 both need the torrent's file list and piece hashes, which only peers can supply. It changes the manifest's address, so it must land before the first mainnet publish.
+> ⛔ **v1.3 (§6.0 R1, confirmed by the owner 2026-11-10) — the publish also carries the torrent's metadata**, as a tracker-less `.torrent` ~~inside the bundle~~ (superseded 2026-12-29: **inside the manifest**, §6.0 D1). Without it a magnet with no peers cannot be retrieved: the path sanitiser in point 4 and the verification in §4.3 both need the torrent's file list and piece hashes, which only peers can supply. It changes the manifest's address, so it must land before the first mainnet publish.
 
 In both cases, exactly one Autonomi address is stored per torrent. The user always sees one address, regardless of whether it represents a file or a thousand files. (v1.2: that address is the manifest chunk's.)
 
@@ -493,7 +509,7 @@ Use exactly these repositories. Do not substitute forks or mirrors without expli
 
 > ℹ **Complete.** The base repository is VueTorrent v2.9.0 with ant-ui's `src-tauri/` on top, re-parented in place. The procedure, the nine identity-asserting step-7 criteria and the evidence that all nine passed are in `docs/archive/SPECIFICATION-archive.md`. Three rules from it still bind:
 > - **Assert identity, never reachability.** "Something answered on this port" and "that PID is alive" say nothing about whose process it is. Any future sidecar check must prove the process is ours.
-> - **Sidecar startup lives in Rust's `setup()` hook**, symmetric with the `RunEvent::Exit` shutdown. The frontend only reads `get_qbit_port` / `get_qbit_credentials` and reports status.
+> - **Sidecar startup lives in Rust's `setup()` hook**, symmetric with the `RunEvent::Exit` shutdown. (Superseded for the `ant` daemon on 2026-12-29, here and in the archive's §5.0a block: only qBittorrent starts there, §6.0 D3.) The frontend only reads `get_qbit_port` / `get_qbit_credentials` and reports status.
 > - **The app is identified as AntTorrent**, with its own updater endpoint and minisign key. Never ship ant-ui's identity.
 
 ### 5.0b qBittorrent WebUI authentication — settled decision
@@ -516,7 +532,7 @@ Two facts worth carrying forward: qBittorrent does **not** use bcrypt — a bcry
 
 | File / directory | What it provides |
 |---|---|
-| src-tauri/src/lib.rs | Tauri app entry point, sidecar management, ensure_daemon_running, daemon proxy. Add qBittorrent sidecar management alongside existing ant sidecar management. **Done in Phase 2b.** |
+| src-tauri/src/lib.rs | Tauri app entry point, sidecar management, ensure_daemon_running, daemon proxy. Add qBittorrent sidecar management alongside existing ant sidecar management. **Done in Phase 2b.** (2026-12-29: `ensure_daemon_running` is to be called on first use, not at launch, §6.0 D3.) |
 | src-tauri/src/autonomi_ops.rs | Tauri commands for file upload/download via ant-core SDK. Port unchanged. This handles the full upload pipeline including the external signer payment flow — including `estimate_file_cost`, which is the cost-estimation path (see §4.6). |
 | src-tauri/src/config.rs | Settings persistence (TOML), daemon port discovery. Port unchanged. **Already extended in Phase 2b** with `qbit_webui_port` and `qbit_webui_password`. |
 | src-tauri/Cargo.toml | Rust dependencies including ant-core, tauri, tauri-plugin-shell. Add any additional dependencies needed for qBittorrent sidecar management (Phase 2b added `pbkdf2`, `rand`, `base64`, `uuid`). |
@@ -580,9 +596,9 @@ Two facts worth carrying forward: qBittorrent does **not** use bcrypt — a bcry
 
 | File | Change required |
 |---|---|
-| src-tauri/src/lib.rs | Add qBittorrent and x0xd sidecar start/stop alongside existing ant sidecar. Add first-launch config pre-acceptance for qBittorrent. On x0xd start, wait for api.port and api-token files to be written before marking x0xd as ready. Register new Tauri commands from node_ops.rs, discovery_ops.rs, and x0x_ops.rs. **The qBittorrent half is done (Phase 2b): commands registered and a `RunEvent::Exit` hook kills qBittorrent while deliberately leaving `ant` running.** |
+| src-tauri/src/lib.rs | Add qBittorrent and x0xd sidecar start/stop alongside existing ant sidecar. Add first-launch config pre-acceptance for qBittorrent. On x0xd start, wait for api.port and api-token files to be written before marking x0xd as ready. Register new Tauri commands from node_ops.rs, discovery_ops.rs, and x0x_ops.rs. **The qBittorrent half is done (Phase 2b): commands registered and a `RunEvent::Exit` hook kills qBittorrent while deliberately leaving `ant` running.** (Superseded 2026-12-29: on exit, `ant` is stopped only if this session started it and no nodes need it, §6.0 D3.) |
 | src-tauri/tauri.conf.json | Add `binaries/qbittorrent` and `binaries/x0xd` to externalBin array alongside ant. Add required shell plugin permissions for all sidecars. **`binaries/qbittorrent` is done (Phase 2b); x0xd is added in Phase 9b.** Also re-identify the app per §5.0a step 6. |
-| src/components/TorrentTable.vue (or equivalent) | Add 'Autonomi' column definition as rightmost column. Column header tinted teal. Cell renders <AutonomiBadge> which shows beacon status for unchecked torrents and pin status for checked ones. |
+| src/components/TorrentTable.vue (or equivalent) | Add 'Autonomi' column definition as rightmost column. Column header tinted teal. Cell renders <AutonomiBadge> which shows beacon status for unchecked torrents and pin status for checked ones. (Superseded 2026-12-29: not a default column, and no automatic beacon status, §6.0 D4, D6.) |
 | src/components/Sidebar.vue (or equivalent) | Add 'Autonomi' section below Categories with 'Pinned' and 'Not pinned' filter entries. Add 'Available on Autonomi' filter sourced from useDiscoveryStore (torrents whose beacon has been confirmed but not yet locally pinned). |
 | src/components/TorrentDetailPanel.vue (or equivalent) | Add 'Autonomi' tab. Visible when status is 'pinned' OR when beacon status is 'available'. Tab content is <AutonomiDetailTab>. |
 | src/components/Toolbar.vue (or equivalent) | Add <WalletButton> to far right. Add <NodeEarningsIndicator> adjacent to wallet button. |
@@ -598,7 +614,46 @@ Work through these phases in order. Each phase has a brief that can be passed di
 
 ### 6.0 Roadmap as revised in v1.3 (2026-11-10) — governs phase order and scope
 
-> ⛔ **Plan change (v1.3).** Written in the progress review the owner asked for on 2026-11-10. **This section governs wherever older text in §3, §4.3, §6, §7 or §8 disagrees.** It reverses no ⛔ decision: publish-only, the safety wall, the hybrid manifest, dual beacons, unsigned certificates and per-publisher pointers all stand. **The owner confirmed every item, R1 to R11, on 2026-11-10,** and added R8a on 2026-12-11. Treat them as settled.
+> ⛔ **Plan change (v1.3).** Written in the progress review the owner asked for on 2026-11-10. **This section governs wherever older text in §3, §4.3, §6, §7 or §8 disagrees.** (2026-12-29: D1–D12 below override R1–R11 where they differ.) It reverses no ⛔ decision: publish-only, the safety wall, the hybrid manifest, dual beacons, unsigned certificates and per-publisher pointers all stand. **The owner confirmed every item, R1 to R11, on 2026-11-10,** and added R8a on 2026-12-11. Treat them as settled.
+
+#### Locked decisions of 29 December 2026 (v1.4) — D1 to D12
+
+> ⛔ **Resolved (2026-12-29, owner decision), except D12, which is open.** These override any older text in this document, including R1, R7, R8 and R8a below, and in `docs/archive/SPECIFICATION-archive.md`. The full plan, with the format's encoding and reader rules, the UI direction and the ordered PR list, is in [`docs/plan/next-stage-plan.md`](plan/next-stage-plan.md). **None of the changes are built yet:** the "As built" records below describe the code until the PR named here lands.
+
+**D1 — metadata and versions live inside the manifest (format A4; plan section 4, PR 12).** Replaces R1's "in the small-file bundle".
+- The manifest gains one top-level field: `anttorrent: { format: 1, paths: 1, metadata: <tracker-less .torrent bytes> }`. What the metadata contains, and the infohash check, are as in R1.
+- **A reader refuses a newer `format` or `paths`**, and never re-encodes a fetched manifest.
+- **Entry paths come from the verified metadata**, not from qBittorrent's names, so renaming a torrent or file in qBittorrent no longer changes the published address.
+- It must land before the first mainnet publish, because it changes addresses.
+
+**D2 — a single small file is stored standalone (B3+; PR 12).** If exactly one non-padding file is under 128 MiB, and it is at least 3 bytes, it is stored as its own public file and there is no bundle. Otherwise the small files go in `.anttorrent-bundle.tar` as before. The rule looks at the whole layout, not one file's size. The hybrid layout and the 128 MiB threshold stay.
+
+**D3 — the `ant` daemon starts only on first use (PR 8).**
+- **On launch:** AntTorrent starts qBittorrent only. Until node management exists it starts no daemon at all. Publishing uses ant-core inside the app and does not need the daemon.
+- **On exit:** stop the daemon **only if both** (a) it was not already running before AntTorrent launched, meaning this session started it, **and** (b) no nodes were started that require it to be left running. Otherwise leave it running.
+- **Why not always stop it:** the official Autonomi app shares the same daemon, and nodes rely on it to restart them after a crash or upgrade.
+- **How:** through `stop_daemon_internal()`. There is no `CommandChild` to keep, because `ant node daemon start` is a short-lived launcher that starts the real daemon detached.
+- Anyone running nodes outside AntTorrent starts their daemon another way: the official app, or `ant node daemon start`.
+
+**D4 — Autonomi is looked up on request only, and never for private torrents (PR 14).** Adding a torrent never triggers a lookup, and neither does a schedule, a finished download, a lack of seeds or app start-up. See R8a as revised.
+
+**D5 — the public name is "permanent copy", and the verb is "Publish"** (PR 6). User-facing text does not say "pin", "beacon", "manifest", "bundle" or "chunk", and does not promise "forever". Internal names (`pinned`, `check_beacon`) stay.
+
+**D6 — the compact table is the default view (PR 5).** Default columns: Name, Size, Progress with status, Down, Up, Time left, Seeds. List and grid stay available.
+
+**D7 — the client-only preview is a formal milestone.** It is a clean Windows torrent client with every publishing feature hidden by one build-time flag. **Ask Autonomi about the ant-ui licence now** (§9.7), because the preview depends on the answer.
+
+**D8 — payment safety comes first (PRs 4 and 7).** The payment-safety gaps in the plan's section 2 must be fixed before any mainnet publish.
+
+**D9 — a Tauri-free Rust core comes early (PR 9).** Publish, retrieve and journal logic moves into a crate that does not depend on Tauri, before the format work, so that it can be tested without the app.
+
+**D10 — files are matched by qBittorrent's padding-aware index.** qBittorrent's file list skips padding files, so its `index` is the position in the metadata's file list once padding files are removed. The file count and every size must also match, or AntTorrent refuses. **Never match by path and size:** qBittorrent's names change when a user renames a file or when Windows needs a different name.
+
+**D11 — "add stopped" sends `stopped`, not `paused` (PR 10).** qBittorrent 5.2.2's add API reads only `stopped` and ignores `paused`, which is what the Add dialog sends today. Retrieval (R7) depends on this.
+
+**D12 — ⚠ Open question: should the `.anttorrent` folder name stay reserved?** With D1, metadata is no longer stored under it. The choice is to keep reserving the name for future use or to release it. It can affect published paths, so the owner decides **before the first mainnet publish**. Until then, leave the sanitiser as it is and do not assume an answer.
+
+**Order of work.** The plan's PR list (section 6) replaces the order implied by the phase table below. The client-only preview is the first milestone, and payment safety, the Rust core and format v1 all land before the first mainnet publish. The phase numbers stay for reference.
 
 **What the review found.**
 1. **Only half the promise is built, and the other half was scheduled last.** Publishing is nearly finished. Nothing lets anyone *download* a publish: `retrieve_publish` exists in Rust but has no UI, and the plan put retrieval inside Phase 9b, after node management and behind a third sidecar.
@@ -610,7 +665,8 @@ Work through these phases in order. Each phase has a brief that can be passed di
 
 | Phase | Scope | What changed in v1.3 |
 |---|---|---|
-| 6 (finish) | Merkle finding, `multibatch`, **R1 metadata in the publish**, then mainnet acceptance | R1 is new and must land before the first mainnet publish |
+| **Client-only preview** (2026-12-29, D7) | The torrent client with publishing hidden | New milestone, ahead of the rest |
+| 6 (finish) | Merkle finding, `multibatch`, **R1 metadata in the publish** (2026-12-29: inside the manifest, D1), payment safety (D8), then mainnet acceptance | R1 is new and must land before the first mainnet publish |
 | **6.5 (new)** | **Publish UX (R2–R5), then Retrieve and share (R6–R8)** | New phase, ahead of nodes |
 | 7 | Node management | Reduced scope (R9) |
 | 8 | Polish and integration testing | Unchanged |
@@ -627,7 +683,7 @@ Work through these phases in order. Each phase has a brief that can be passed di
 > - **Beacons** are public files with the same contents as before (infohash bytes + `ANTTORRENT_PIN_v1`). Self-encryption is deterministic, so any client still computes a beacon's address locally, by encrypting those bytes without uploading, and checks whether that address exists. About 4 chunks each instead of 1.
 > - **Certificates (Phase 9b)** are public files, still standalone and still stored only after the content.
 > - **If self-encryption ever changes how addresses are derived,** a lookup computes the beacon address both the old way and the new way. This needs no promise from Autonomi, so we do not ask for one; keep the old derivation available (a pinned crate version or vendored code) when that happens.
-> - **The R1 metadata** stays in the small-file bundle. The raw-chunk alternative in R1 is void.
+> - ~~**The R1 metadata** stays in the small-file bundle.~~ (Superseded 2026-12-29: it goes inside the manifest, D1.) The raw-chunk alternative in R1 is void.
 > - **Code:** `publish_ops.rs` drops `prepare_chunk_payment` / `chunk_put_with_proof`, and `Cargo.toml` drops the `raw-chunks` feature. This lands with R1, before the first mainnet publish, because it changes the manifest and beacon addresses. Re-run the devnet suite afterwards, and add a check that a beacon address computed locally matches the stored one.
 > - **Readers:** a plain `ant` CLI user reads a publish with `ant file download <address>` → `.ant` → `ant manifest download`. Pikatto can read the manifest through antd's stream endpoint.
 >
@@ -635,14 +691,14 @@ Work through these phases in order. Each phase has a brief that can be passed di
 > - **No `raw-chunks` feature** in `Cargo.toml`. The manifest is a public file (`prepare_part`); beacons are small public files (`data_prepare_upload_with_visibility`).
 > - **Beacon address** = `ant_core::browser::encrypt_public_file(bytes).address`, computed locally. `prepare_publish` refuses if a prepared beacon would land anywhere else. A unit test pins one address, so an upgrade that moves it fails in tests.
 > - **`check_beacon(infohash)`** (40 or 64 hex) is built, in `publish_ops.rs` until `discovery_ops.rs` exists: one `chunk_exists` on the computed address.
-> - **R1:** the frontend sends qBittorrent's export (`exportTorrent`, base64); `torrent_metadata.rs` keeps `info` byte for byte plus `piece layers`, and refuses unless SHA-1 / SHA-256 of `info` match the v1 / v2 infohash. Every publish now has a bundle. `retrieve_publish` returns the metadata (base64) and never writes `.anttorrent/` into the destination; it no longer takes `manifest_storage`.
-> - **Paths:** the bundle's `.anttorrent` directory is reserved, so a torrent file of that name gets `~2`. This is part of **`anttorrent-paths-v1`**: the version only needs to change once content is on mainnet, and none is (owner decision, 2026-12-12).
+> - **R1:** the frontend sends qBittorrent's export (`exportTorrent`, base64); `torrent_metadata.rs` keeps `info` byte for byte plus `piece layers`, and refuses unless SHA-1 / SHA-256 of `info` match the v1 / v2 infohash. Every publish now has a bundle. (To be replaced, 2026-12-29: D1 and D2.) `retrieve_publish` returns the metadata (base64) and never writes `.anttorrent/` into the destination; it no longer takes `manifest_storage`.
+> - **Paths:** the bundle's `.anttorrent` directory is reserved, so a torrent file of that name gets `~2`. (⚠ Whether to keep this reservation is open, D12.) This is part of **`anttorrent-paths-v1`**: the version only needs to change once content is on mainnet, and none is (owner decision, 2026-12-12).
 > - **Cost on devnet:** manifest 4 chunks (was 1), each beacon 4 (was 1), metadata adds nothing when the torrent has small files and a 4-chunk bundle when it has none. A one-file 100 KiB publish: 8 chunks plus a 4-chunk beacon, 0.14 test ANT.
 
 **R1 — every publish carries the torrent's metadata.** It changes the manifest's address, so it cannot be added after publishes exist.
 - **What is stored:** a tracker-less `.torrent`: the `info` dictionary byte-for-byte as hashed, plus the `piece layers` for v2 and hybrid torrents. **Never the announce URLs**, which can hold private-tracker passkeys.
 - **Source:** qBittorrent's `torrents/export` (already wrapped as `exportTorrent`), fetched by the frontend and passed to `prepare_publish`. Rust strips it and refuses to publish unless the `info` dictionary hashes to the torrent's infohash.
-- **Where:** in the small-file bundle, at the reserved path `.anttorrent/metadata.torrent`. ~~If the manifest format can reference a raw chunk, use that instead (1 chunk).~~ (Void: no raw chunks, R0.) A torrent with no small files gains a bundle, about 4 chunks; record the measured cost.
+- **Where (2026-12-29, D1): inside the manifest, in its `anttorrent.metadata` field.** The rest of this point is superseded: ~~in the small-file bundle, at the reserved path `.anttorrent/metadata.torrent`.~~ ~~If the manifest format can reference a raw chunk, use that instead (1 chunk).~~ (Void: no raw chunks, R0.) ~~A torrent with no small files gains a bundle, about 4 chunks; record the measured cost.~~
 - **What it buys:** retrieval from a bare magnet or infohash; verification by qBittorrent itself (R7); and a retrieved torrent that seeds again.
 - **Also settle now:** `SPLIT_THRESHOLD` stays 128 MiB (§4.1 asks for this before the first mainnet publish). Re-run the devnet suite after R1.
 
@@ -672,23 +728,28 @@ None of this changes what is stored. Re-run the devnet suite afterwards, because
 
 **R6 — share links.** This resolves §9.6's augmented-magnet question: yes, in v1.
 - **Out:** "Copy share link" on the detail tab, the row menu and My publishes gives `magnet:?xt=…&dn=…&x.as=<manifest address>`. From Phase 9b it also carries `x.pub=<publisher pointer>`.
-- **In:** the Add dialog recognises `x.as` and offers "Download from Autonomi". A bare Autonomi address pasted there works too.
+- **In:** the Add dialog recognises `x.as` and offers "Download from Autonomi". A bare Autonomi address pasted there works too, and so does `ant://<address>` (2026-12-29).
+- **Built only from the infohash, name and address** (2026-12-29), never copied from qBittorrent's magnet, which can carry private tracker URLs. A private torrent has no share link.
 
 **R7 — qBittorrent is the verifier (replaces §4.3's verification approach and §3.6 steps 5–7).** The mandatory rule in §4.3 stands: nothing is presented as retrieved until it is verified against the infohash. The mechanism changes.
 1. Fetch the manifest and the embedded metadata. Refuse unless the `info` dictionary hashes to the expected infohash. That one hash check authenticates every piece hash.
-2. If the torrent is not in qBittorrent, add it from that metadata, stopped.
-3. `retrieve_publish` writes the files into the torrent's save path.
+2. If the torrent is not in qBittorrent, add it from that metadata, stopped. (2026-12-29: send `stopped`, not `paused`, D11. For a torrent already in qBittorrent, follow reader rule 5 in the plan's section 4; do not use `setLocation`.)
+3. `retrieve_publish` writes the files into the torrent's save path. (2026-12-29: files are matched by the padding-aware index, D10, checked in a temporary folder first, and never overwrite an existing file.)
 4. Ask qBittorrent to recheck. It verifies every piece, exactly as it would for a download, and the torrent starts seeding.
-5. If the recheck leaves the torrent incomplete, delete what was retrieved, say so, and flag the source.
+5. If the recheck leaves the torrent incomplete, delete what was retrieved (2026-12-29: only the files this run created), say so, and flag the source.
 
 This drops the custom `verify_content` command, the v1 piece-stream reassembly, the 10% sampling, the "partially verified" state and quarantine. Steps 2 and 4 are ordinary Web API calls from the Vue service layer, so "no torrent logic in Rust" holds.
 
 **R8 — show "Available on Autonomi" only when it can be acted on.**
 - The badge and the filter appear only for a torrent whose address is known (share link, known feed, or later gossip). A beacon alone says "exists somewhere" with nothing to click, so it shows only as a line in the detail tab and in the Add dialog (R8a).
-- Check beacons for **incomplete torrents with no seeds**, and on demand. §3.6 scheduled checks for completed torrents, which already have their files.
+- **Check beacons only when the user asks, and never for private torrents (2026-12-29, D4).** ~~Check beacons for **incomplete torrents with no seeds**, and on demand.~~ §3.6 scheduled checks for completed torrents, which already have their files.
 - `check_beacon` moves here from Phase 9b.
 
-**R8a — check Autonomi in the Add dialog, before downloading** (owner decision, 2026-12-11). When a magnet or `.torrent` is added, the dialog looks its infohash up and shows one line per torrent:
+**R8a — check Autonomi from the Add dialog, on request** (owner decision, 2026-12-11; revised by the owner 2026-12-29, D4).
+
+> ⛔ **Revised (2026-12-29): the lookup runs only when the user asks for it, and never for a private torrent.** Adding a torrent does not trigger it. A share link needs no lookup, because `x.as` already carries the address. A torrent known to be private is not offered the check.
+
+~~When a magnet or `.torrent` is added, the dialog looks its infohash up and shows one line per torrent:~~ When the user asks, the dialog looks the infohash up and shows one line per torrent:
 
 | Result | When | Action offered |
 |---|---|---|
@@ -697,12 +758,12 @@ This drops the custom `verify_content` command, the v1 piece-stream reassembly, 
 | "Not found on Autonomi" | No beacon | None |
 | "Couldn't check Autonomi" | Not connected, zero peers, or the lookup failed or timed out | None. **Never report this as "Not found"** |
 
-- **It never blocks adding.** The lookup runs in the background, and the normal Add button works throughout.
+- **It never blocks adding.** Once asked for, the lookup runs in the background, and the normal Add button works throughout.
 - **Known address first, then the beacon.** For a hybrid torrent check both beacons; either one counts.
 - **Copy stays honest.** A beacon is unauthenticated, so it is never shown as proof that the content is genuine; R7's recheck decides that. "Not found" covers only torrents published with AntTorrent under this exact infohash.
 - **Infohash source:** a magnet carries it. A `.torrent` file needs it computed from the raw `info` bytes in the frontend, or from qBittorrent if its Web API can do so without adding the torrent (check when building). A plain HTTP link to a `.torrent` gets no check until the file has been fetched.
 
-**Acceptance for 6.5:** on a second profile, paste a share link for a torrent with zero seeds. It ends at 100% and seeding, verified by qBittorrent. Repeat with one byte of a retrieved file altered before the recheck, and confirm it is rejected. In the Add dialog, confirm all four R8a results, including "Couldn't check" with the network disconnected.
+**Acceptance for 6.5:** on a second profile, paste a share link for a torrent with zero seeds. It ends at 100% and seeding, verified by qBittorrent. Repeat with one byte of a retrieved file altered before the recheck, and confirm it is rejected. In the Add dialog, confirm all four R8a results, including "Couldn't check" with the network disconnected. (2026-12-29: ask for each check, and also confirm that adding a torrent sends no lookup and that a private torrent is never looked up.)
 
 #### Phase 7 — nodes, reduced
 
@@ -759,6 +820,8 @@ Goal: publishing gives an instant estimate and real progress, and anyone holding
 
 Goal: Users can run Autonomi nodes from the Nodes tab and earn ANT.
 
+> ⛔ **Superseded in part (2026-12-29, §6.0 D3):** the brief says the ant daemon "is already running as the ant sidecar". It is not started at launch. Node management starts it on first use, and the exit rule in D3 applies.
+
 Claude Code brief: "(1) Create node_ops.rs with Tauri commands: start_node(rewards_address: String), stop_node(node_id: String), get_nodes(), get_node_stats(node_id: String). These call the ant daemon REST API which is already running as the ant sidecar. (2) Create useNodeStore.ts as described in Section 7. (3) Create the nodes.vue page as described in Section 7 — NodeCard.vue, AddNodeDialog.vue, resource warning logic. (4) Add navigation to the nodes page in the app shell. (5) Connect the rewards address: when AddNodeDialog opens, pre-fill the rewards address from walletStore.connectedAddress. If no wallet connected, show a prompt to connect first. (6) Add the NodeEarningsIndicator to the toolbar. Test: add a node, confirm it appears as Running, confirm the ant daemon is managing the antnode process, confirm node stats update."
 
 ### Phase 8 — Polish and integration testing
@@ -800,7 +863,7 @@ For AntTorrent users, running nodes is the path to earning ANT without purchasin
 
 ### 7.2 How the node system works technically
 
-The ant daemon (already running as a sidecar) manages node processes. It:
+The ant daemon (~~already running as a sidecar~~ started on first use since 2026-12-29, §6.0 D3) manages node processes. It:
 - Downloads the antnode binary on first use and keeps it updated.
 - Starts and stops antnode instances as directed via its REST API.
 - Assigns each node a unique port (dynamic port discovery — no manual configuration).
@@ -984,6 +1047,8 @@ This section defines how AntTorrent enables users — including those who did no
 
 #### Discovery flow for a given infohash
 
+> ℹ **2026-12-29 (§6.0 D4):** this flow runs only when the user asks, and never for a private torrent.
+
 1. Check beacon (1 fast chunk probe). Not present → almost certainly not pinned. Present → proceed.
 2. Query x0x gossip peers for the certificate address associated with this infohash. If online peers have seen this pin, they return the certificate_address immediately. Fetch and verify the certificate.
 3. If no x0x peers have the certificate address: traverse the chain index from the known tip. Walk backwards until the infohash is found in the chain. Slower but complete and permanent.
@@ -1098,7 +1163,7 @@ These must be resolved before or during the build phase indicated. Do not make a
 
 > ℹ **Resolved (v1.1). Ant daemon REST API for node management.** The node lifecycle endpoints **are** exposed on the daemon's REST surface — they are not CLI-only. The full surface is enumerated in §7.7 and implemented, with types, in ant-ui's `utils/daemon-api.ts`; that file is the reference implementation and should be ported. Three corrections came out of reading it, all now folded into §7.7: paths are prefixed `/api/v1/`, `node_id` is a number, and adding a node is separate from starting it. **`GET /nodes/{id}/stats` does not exist and no endpoint returns earnings — see §7.2 and §7.10.**
 >
-> **Binary name resolved (v1.0):** the binary published in `ant-client` releases and acquired in Phase 2a is **`ant`** (verified: `ant --version` → `ant 0.2.9`). Current docs.autonomi.com additionally refer to a local daemon as `antd`; treat that as a docs-side naming question, not a blocker — AntTorrent bundles and starts `ant`.
+> **Binary name resolved (v1.0):** the binary published in `ant-client` releases and acquired in Phase 2a is **`ant`** (verified: `ant --version` → `ant 0.2.9`). Current docs.autonomi.com additionally refer to a local daemon as `antd`; treat that as a docs-side naming question, not a blocker — AntTorrent bundles and starts `ant` (2026-12-29: on first use, not at launch, §6.0 D3).
 
 > ⚠ Open question: antnode resource requirements: Confirm actual RAM per node instance, disk per node instance, and bandwidth impact at current network version. Used to calibrate the resource warning in AddNodeDialog.
 
@@ -1142,13 +1207,15 @@ These must be resolved before or during the build phase indicated. Do not make a
 >
 > Two distinct risks: (a) there may be no right to redistribute `src-tauri/` at all; (b) even with a grant, the terms must be **GPL-3.0 compatible** — MIT and Apache-2.0 are, **GPL-2.0-only is not**, and a GPL-2-only backend combined with a GPL-3 frontend cannot be distributed at all.
 >
+> **2026-12-29 (§6.0 D7): ask now.** The client-only preview is a distributed build and waits on the answer. ant-ui has since gained MIT / Apache-2.0 files, after our fork point (`docs/PROGRESS.md`, 2026-12-10), so a one-line confirmation is what is needed.
+>
 > **Resolve with WithAutonomi before the first distributed build** — not before the next phase. It costs an email now and a re-architecture later. Check `Cargo.toml` metadata and the repository's own README/releases first; the absence of a root licence file may simply be an oversight upstream.
 
 ## 10. Glossary
 
 | Term | Definition |
 |---|---|
-| ant | The Autonomi daemon binary from ant-client. Manages node processes and exposes a REST API. Runs as a Tauri sidecar in AntTorrent. Source: github.com/WithAutonomi/ant-client |
+| ant | The Autonomi daemon binary from ant-client. Manages node processes and exposes a REST API. Runs as a Tauri sidecar in AntTorrent, started on first use rather than at launch (2026-12-29, §6.0 D3). Source: github.com/WithAutonomi/ant-client |
 | ant-client | The Autonomi CLI tool and daemon source repository (github.com/WithAutonomi/ant-client). AntTorrent uses its released binary only. |
 | ant-core | The Rust SDK library providing file encryption (self-encryption), chunk storage, and EVM payment. Used directly in autonomi_ops.rs. Part of the ant-client repo. Docs: docs.autonomi.com/developers |
 | ant-node | The Autonomi P2P storage node binary (antnode). One or more instances run per user. Managed by the ant daemon, not directly by Tauri. |
@@ -1165,7 +1232,7 @@ These must be resolved before or during the build phase indicated. Do not make a
 | Chain tip | (v1.2) The head of one publisher's feed: the certificate their publisher pointer currently targets. |
 | Content address | A unique, permanent identifier for data stored on Autonomi, derived from the content itself. Never changes. Used to retrieve files. |
 | Content verification | The mandatory process of verifying content retrieved from Autonomi against the known BitTorrent infohash before presenting it to the user. Primary defence against false content address attacks on the per-infohash EBR register. |
-| Hybrid manifest | (v1.2; storage changed 2026-12-12, §6.0 R0: a public file, not a raw chunk.) AntTorrent's publish format (§4.1): an ADR-0006 `.ant` manifest stored as one raw chunk, listing each file ≥ 128 MiB as its own public file plus one deterministic tar bundle of the rest. Its chunk address is the torrent's published address. |
+| Hybrid manifest | (v1.2; storage changed 2026-12-12, §6.0 R0: a public file, not a raw chunk.) AntTorrent's publish format (§4.1): an ADR-0006 `.ant` manifest stored as one raw chunk, listing each file ≥ 128 MiB as its own public file plus one deterministic tar bundle of the rest. (2026-12-29: it also carries the torrent's metadata and format versions, and a single small file is standalone, §6.0 D1, D2.) Its chunk address is the torrent's published address. |
 | Infohash | The canonical identifier for a torrent's content in the BitTorrent protocol. v1: SHA-1 of the info dictionary (20 bytes / 40 hex chars). v2: Merkle root of file data (32 bytes / 64 hex chars). Used as the anchor for beacon blobs and per-infohash EBR registers. |
 | Merkle payment | Gas-efficient ant-core payment mode for large uploads: one EVM transaction covers all storage chunks via a Merkle proof. Threshold: 64+ chunks. EBR group writes (exactly 64 markers + 1 commit) always hit this threshold. |
 | Pin certificate | (v1.2: unsigned — no `signer_address` or `signature`; it is authenticated by the publisher pointer that heads its feed, and carries a `publisher` field, §4.2/§8.0.) A signed JSON metadata chunk created for every pin and uploaded as a separate standalone chunk AFTER the content upload completes — never bundled into the content directory. Contains infohash, name, size, autonomi_address, prev pointer, timestamp, signer_address, and EIP-191 signature. Forms the links of the append-chain index. There is exactly one certificate per pin. |

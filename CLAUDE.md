@@ -4,11 +4,16 @@ Read this file at the start of every session. It orients you; it is not the spec
 
 ## Source of truth
 
-**`docs/SPECIFICATION.md` (currently v1.3) is the single source of truth.** It
-supersedes every earlier spec — including the v0.4 `.docx`, any plan document in
-`docs/`, and anything stated in a previous conversation. Read it before making
-changes. Sections 2 (Architecture), 5 (Repository map) and 6 (Build phases) are
-the ones you will need most often.
+**`docs/SPECIFICATION.md` (currently v1.4) is the single source of truth.** It
+supersedes every earlier spec — including the v0.4 `.docx`, any older plan
+document in `docs/`, and anything stated in a previous conversation. Read it
+before making changes. Sections 2 (Architecture), 5 (Repository map) and 6
+(Build phases) are the ones you will need most often.
+
+**The next stage is planned in [`docs/plan/next-stage-plan.md`](docs/plan/next-stage-plan.md)**
+(2026-12-29): the ordered PR list, the publish format and the UI direction. The
+owner's locked decisions from it are summarised below and in spec §6.0
+(D1–D12). They override older text here, in the spec and in the archive.
 
 Two conventions in that document, both binding:
 - `⛔` / `ℹ Resolved` — settled. Treat as fact; do not re-derive or re-litigate.
@@ -22,6 +27,34 @@ Two conventions in that document, both binding:
 A desktop BitTorrent client with Autonomi permanent archival, node earnings, and
 decentralised discovery layered on top. Familiar torrent UX first; Autonomi
 features are additive and optional.
+
+## Locked decisions (owner, 2026-12-29) — these override older text
+
+Spec §6.0 D1–D12 has the detail. **The docs are ahead of the code:** most of
+these are not built yet. The plan's section 6 lists the PRs that build them.
+
+1. **Metadata goes inside the manifest** (format A4), with explicit `format`
+   and `paths` versions. Never in the tar bundle.
+2. **A single small file is stored standalone** (B3+): if exactly one
+   non-padding file is under 128 MiB, and it is at least 3 bytes, no bundle.
+3. **The `ant` daemon is not started at launch**, only on first use, meaning
+   node management. On exit, stop it only if this session started it **and** no
+   nodes were started that need it. Otherwise leave it running.
+4. **Autonomi lookup is on request only, and never for private torrents.**
+5. **Public name: "permanent copy"**; the verb is **"Publish"**.
+6. **The compact table is the default view.** List and grid stay available.
+7. **The client-only preview is a formal milestone**, with publishing hidden.
+   Ask Autonomi about the ant-ui licence now.
+8. **Payment safety comes first:** the gaps in the plan's section 2 must be
+   fixed before any mainnet publish.
+9. **A Tauri-free Rust core comes early** (plan PR 9), before format v1.
+10. **Match files by qBittorrent's padding-aware index**, and require the file
+    count and every size to match. Never match by path and size.
+11. **"Add stopped" must send `stopped`, not `paused`.** qBittorrent 5.2.2
+    ignores `paused`.
+
+⚠ **Open, for the owner to decide before mainnet:** whether to keep reserving
+the `.anttorrent` folder name. Do not assume an answer.
 
 ## Repository state — read before touching the frontend
 
@@ -57,11 +90,15 @@ identity-asserting criteria. **Phase 6 (live Autonomi backend) is in progress:**
 every devnet item is done, including multi-batch Merkle (2026-11-16); mainnet acceptance
 remains. `docs/PROGRESS.md` has the current state.
 
+**Order of work since 2026-12-29:** follow the PR list in the plan, section 6.
+The client-only preview is the first milestone. Payment safety and format v1
+land before the first mainnet publish.
+
 **The roadmap was revised in spec v1.3 (2026-11-10): read §6.0 before any
 phase brief.** In short:
 - Every publish will carry the torrent's metadata (tracker-less), and this
   must land **before the first mainnet publish** because it changes
-  addresses.
+  addresses. (2026-12-29: it goes **inside the manifest**, spec §6.0 D1.)
 - A new **Phase 6.5** (publish UX, retrieval, share links) comes before
   Phase 7.
 - Retrieved content is verified by **qBittorrent's own recheck**, not a
@@ -91,16 +128,23 @@ must not be built. Read it only when you need that detail.
   `useAutonomiStore`); no Autonomi action is ever offered for a
   multi-selection; the no-takedown statement stays in the dialog.
 - The store keeps the spec's status names (`pinned`, `uploading`, …); only
-  user-facing copy says "Published" / "Publishing".
+  user-facing copy says "Published" / "Publishing". What is published is a
+  **"permanent copy"** (2026-12-29); never promise "forever".
 - **Every publish is a hybrid manifest** (owner decision, 2026-11-01,
   superseding tar-only; spec §4.1):
   - It is an ADR-0006 `.ant` manifest stored as a public file, whose
     address is the torrent's address (see "No raw chunks" below).
-  - The bundle always carries the torrent's tracker-less metadata at
-    `.anttorrent/metadata.torrent` (spec §6.0 R1, `torrent_metadata.rs`).
+  - ~~The bundle always carries the torrent's tracker-less metadata at
+    `.anttorrent/metadata.torrent` (spec §6.0 R1, `torrent_metadata.rs`).~~
+    **Superseded 2026-12-29:** the metadata goes in the manifest's
+    `anttorrent` field, with the `format` and `paths` versions (spec §6.0 D1).
+    The code still uses the bundle until plan PR 12.
   - Files ≥ 128 MiB are published individually; the rest go into one
     deterministic tar bundle. `publish_ops.rs` packs sorted entries with
-    fixed mode/mtime/uid. Symlinks are refused.
+    fixed mode/mtime/uid. Symlinks are refused. **Since 2026-12-29:** a single
+    small file is stored standalone, with no bundle (spec §6.0 D2).
+  - **Since 2026-12-29** entry paths come from the verified metadata.
+    qBittorrent only locates the files on disk (spec §6.0 D1, D10).
   - Entry paths go through the `anttorrent-paths-v1` sanitiser. Never store
     a rename table, and never change the sanitiser or `SPLIT_THRESHOLD`
     casually — both change published addresses.
@@ -131,10 +175,15 @@ must not be built. Read it only when you need that detail.
   `confirm_publish` retries, then returns `stalled` and parks the payment
   material in memory; `resume_publish` finishes it at no extra cost. Quitting
   the app abandons it (ant-core's resume handles are not serialisable).
+  **"Never lost" is not yet true in every case:** the plan's section 2 lists the
+  gaps, and they must be fixed before mainnet (spec §6.0 D8).
 
-**Sidecar startup lives in Rust's `setup()` hook, not the frontend.** Both
+**qBittorrent's startup lives in Rust's `setup()` hook, not the frontend.**
+`ensure_qbittorrent_running` is spawned there. ~~Both
 `ensure_qbittorrent_running` and `ensure_daemon_running` are spawned there, so
-the lifecycle is symmetric with the `RunEvent::Exit` shutdown hook. Phase 3's
+the lifecycle is symmetric with the `RunEvent::Exit` shutdown hook.~~
+**Superseded 2026-12-29 for the `ant` daemon:** it is not started at launch
+(spec §6.0 D3). The code still starts it until plan PR 8 removes that call. Phase 3's
 rebuilt sidecar store must **not** reintroduce a frontend-driven start — it
 consumes `get_qbit_port` / `get_qbit_credentials` and reports status only.
 
@@ -169,7 +218,7 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 | Bundled name | Binary | Required? | Wired? |
 |---|---|---|---|
 | `qbittorrent` | qBittorrent 5.2.2, **libtorrent 2.0 build** | Core | Yes (Phase 2b) |
-| `ant` | ant daemon 0.5.0 | Core | Yes (pre-existing) |
+| `ant` | ant daemon 0.5.0 | Node management only ("Core" until 2026-12-29) | Yes (pre-existing); to start on first use, not at launch |
 | `x0xd` | x0xd 0.27.0 | Optional | No — Phase 9b |
 | — | `antnode` | Optional | Child of the ant daemon, not a Tauri sidecar |
 
@@ -178,8 +227,24 @@ Pinia stores consume from one backend only. Never mix sources in a store.
 torrent sidecar is `qbittorrent` everywhere — never `qbittorrent-nox`, even on
 Linux. Earlier spec revisions used that name wrongly throughout; v1.1 removed it.
 
-On quit: qBittorrent is killed, `ant` is deliberately left running (nodes keep
-earning). Do not "fix" that asymmetry.
+**On launch,** only qBittorrent starts. The `ant` daemon is not started unless
+node management needs it (owner decision, 2026-12-29, spec §6.0 D3). Publishing
+uses ant-core inside the app and does not need the daemon.
+
+**On quit,** qBittorrent is killed. The `ant` daemon is stopped **only if both**
+of these are true, and is otherwise left running:
+- it was not already running before AntTorrent launched, so this session
+  started it; and
+- no nodes were started that need it to be left running.
+
+Never stop it unconditionally: the official Autonomi app shares it, and nodes
+rely on it to restart them after a crash or upgrade. There is no `CommandChild`
+to kill, because `ant node daemon start` launches the real daemon detached; use
+`stop_daemon_internal()`.
+
+~~On quit: qBittorrent is killed, `ant` is deliberately left running (nodes keep
+earning). Do not "fix" that asymmetry.~~ (Superseded 2026-12-29 by the rule
+above.)
 
 **Sidecar versions are pinned, and the daemon and crate are numbered
 independently.** The daemon binary comes from `ant-cli-vX.Y.Z` releases; the
@@ -285,7 +350,9 @@ held open, and since `tauri-build` 2.6.3 that breaks builds outright
 `tauri build`/`tauri dev`: `ant node daemon stop`, build, then relaunch.**
 Nodes are decoupled from the daemon (`kill_on_drop(false)`), so they keep
 running and keep earning across the stop, and the next daemon adopts them from
-`node_registry.json`. Verified three times, most recently 2026-08-31.
+`node_registry.json`. Verified three times, most recently 2026-08-31. Once plan
+PR 8 lands, relaunching AntTorrent no longer starts a daemon. If you run nodes,
+run `ant node daemon start` yourself after building.
 
 ## Learnings from W@tch (Autonomi + x0x reference app)
 
