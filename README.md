@@ -61,7 +61,9 @@ To look at the interface without any of that, run `npx vite -m demo` after
 Run the tests with `npm test`, and `cargo test --lib` in `src-tauri`.
 
 [docs/screenshots/baseline](docs/screenshots/baseline/README.md) shows every main
-screen, in light and dark. To capture them again, see `scripts/screenshots.mjs`.
+screen, in light and dark. Each pull request captures them again; if yours changes
+how the app looks, replace that folder with the `screenshots` artifact from its
+Screenshots run. To capture them yourself, see `scripts/screenshots.mjs`.
 
 ## Credits and licence
 

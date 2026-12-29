@@ -1,0 +1,54 @@
+name: Screenshots
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    # Pinned: the runner's fonts are part of the picture.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build-demo
+      - run: npx playwright-core install --with-deps --only-shell chromium
+
+      - name: Capture
+        run: npm run screenshots -- --out "$RUNNER_TEMP/screenshots"
+
+      - name: Upload the screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+
+      - name: Capture again and require identical images
+        run: |
+          npm run screenshots -- --out "$RUNNER_TEMP/again"
+          diff -rq "$RUNNER_TEMP/screenshots" "$RUNNER_TEMP/again"
+
+      # Not a failure: a PR may well mean to change how the app looks.
+      - name: Compare with the committed screenshots
+        run: |
+          {
+            echo '## Compared with docs/screenshots/baseline'
+            if changes=$(diff -rq docs/screenshots/baseline "$RUNNER_TEMP/screenshots"); then
+              echo 'No visible changes.'
+            else
+              echo 'Different. If that is intended, replace the baseline with the `screenshots` artifact so the pull request shows it.'
+              echo '```'
+              echo "$changes"
+              echo '```'
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
