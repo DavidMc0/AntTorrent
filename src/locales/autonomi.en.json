@@ -4,7 +4,7 @@
       "noRelease": "AntTorrent has no release yet.",
       "checkFailed": "Could not check for a new version."
     },
-    "column": "Autonomi",
+    "column": "Permanent copy",
     "table": {
       "name": "Name",
       "download_speed": "Down",
@@ -22,60 +22,61 @@
       "tooltip": "qBittorrent state: {state}"
     },
     "badge": {
-      "publish": "Publish to Autonomi",
       "publishing": "Publishing…",
       "published": "Published",
       "interrupted": "Interrupted — retry",
       "stalled": "Paid — finish publishing",
       "stalledTooltip": "Payment was made, but not everything stored. Finishing costs nothing more. Closing AntTorrent abandons this.",
-      "unavailable": "—",
       "publishedTooltip": "Published on Autonomi. Anyone can find and download it."
     },
     "filter": {
-      "title": "Autonomi",
+      "title": "Permanent copies",
+      "all": "All",
       "pinned": "Published ({count})",
       "notPinned": "Not published ({count})",
       "labels": {
         "pinned": "Published",
         "notPinned": "Not published"
       },
-      "active": "Autonomi: {value}",
-      "multiple": "Autonomi: {count} filters"
+      "active": "Permanent copies: {value}",
+      "multiple": "Permanent copies: {count} filters"
     },
-    "statusBar": "No torrents published on Autonomi | 1 torrent published on Autonomi | {n} torrents published on Autonomi",
     "wallet": {
       "connect": "Connect Wallet",
       "disconnect": "Disconnect",
       "balance": "{balance} ANT",
       "mockNotice": "Demo wallet — not a real wallet",
-      "connectPrompt": "Connect a wallet to pay for storage on Autonomi.",
       "devnetNotice": "Local devnet wallet (test tokens)",
       "mainnetNotice": "Arbitrum One — real ANT"
     },
     "dialog": {
       "estimating": "Preparing and estimating cost… (large torrents take a while)",
       "quoteFailed": "Could not prepare the publish: {reason}",
-      "estimatedCost": "Estimated cost",
       "cost": "{cost} ANT",
-      "size": "Size",
-      "files": "Files",
-      "folder": "Folder",
-      "file": "Single file",
       "insufficientBalance": "Insufficient ANT balance. Running nodes earns ANT automatically.",
       "multipleApprovals": "Your wallet may ask you to confirm more than once.",
       "publish": {
-        "title": "Publish to Autonomi",
-        "public": "Publishing makes this content public. Anyone can find and download it — including node operators trawling the network.",
-        "permanent": "It cannot be removed. Autonomi has no takedown and no moderation, because there is no server — not you, not us, not anyone.",
-        "wallet": "Publishing creates a permanent public record on Autonomi linking your wallet address to this content. This cannot be undone.",
-        "attest": "I have the right to publish “{name}” publicly, and I understand it can never be removed.",
+        "title": "Publish a permanent copy of “{name}”",
+        "intro": "People with the link can download it even when nobody is seeding.",
+        "before": "Before you publish",
+        "public": "It will be public. Anyone can find and download it.",
+        "permanent": "It can't be removed, by you, by us or by anyone. Autonomi has no takedown and no moderation, because there is no server.",
+        "wallet": "Your payment is on a public ledger, permanently, and can be linked to this content.",
+        "attest": "I have the right to publish this, and I understand it can't be removed.",
         "typePrompt": "This is your first publish. Type {word} to confirm.",
         "typeWord": "PUBLISH",
-        "confirm": "Publish"
+        "confirm": "Continue to payment"
       },
-      "costUpTo": "up to {cost} ANT",
       "connecting": "Connecting to Autonomi…",
-      "networkFailed": "Cannot reach Autonomi: {reason}"
+      "networkFailed": "Cannot reach Autonomi: {reason}",
+      "costSmall": "less than 0.01 ANT",
+      "costSmallOnce": "Less than 0.01 ANT, paid once",
+      "costAboutOnce": "About {cost} ANT, paid once",
+      "costUpToOnce": "Up to {cost} ANT, paid once",
+      "costNeedsWallet": "Connect a wallet to see what it costs. You pay once, plus a small network fee.",
+      "networkFee": "plus a small network fee",
+      "fileCount": "no files | 1 file | {n} files",
+      "walletNeeded": "You'll need an Arbitrum wallet with ANT and a little ETH."
     },
     "toast": {
       "published": "“{name}” published to Autonomi",
@@ -109,10 +110,10 @@
       "shortcut": "AntTorrent did not reload, because a publish is not finished and reloading could lose its payment."
     },
     "menu": {
-      "publish": "Publish to Autonomi…"
+      "publish": "Publish a permanent copy…"
     },
     "detail": {
-      "tab": "Autonomi",
+      "tab": "Permanent copy",
       "status": "Status",
       "statuses": {
         "unpinned": "Not published",
@@ -124,10 +125,44 @@
       "addressHint": "Anyone with this address can download the content.",
       "publishedAt": "Published",
       "costPaid": "Cost paid",
-      "copy": "Copy",
       "publishBody": "Publishing makes this content permanently available to everyone, so it can still be downloaded when no one is seeding. It cannot be undone.",
       "retry": "Retry",
-      "resume": "Finish publishing (already paid)"
+      "resume": "Finish publishing (already paid)",
+      "copyAddress": "Copy address"
+    },
+    "settings": {
+      "appearance": "Appearance",
+      "tip": "How AntTorrent looks and behaves"
+    },
+    "empty": {
+      "noTorrents": {
+        "title": "No torrents yet",
+        "text": "Add a link or a .torrent file, or drop one anywhere in this window.",
+        "action": "Add a torrent"
+      },
+      "noMatches": {
+        "title": "No torrents match your filters",
+        "text": "Your torrents are still here. Clear the filters to see them all.",
+        "action": "Clear filters"
+      }
+    },
+    "a11y": {
+      "toggleSidebar": "Show or hide the sidebar",
+      "filters": "Filters",
+      "toggleFilter": "Turn this filter on or off",
+      "moreActions": "More actions",
+      "selectTorrent": "Select {name}",
+      "changeDownloadPath": "Change the download folder",
+      "changeSavePath": "Change the save folder",
+      "renameFile": "Rename or move the file",
+      "banPeer": "Ban this peer",
+      "openLink": "Open the web page",
+      "markRead": "Mark as read",
+      "download": "Download",
+      "stopSearches": "Stop all searches",
+      "searchPlugins": "Search plugins",
+      "newTab": "New search tab",
+      "closeTab": "Close this search tab"
     }
   }
 }

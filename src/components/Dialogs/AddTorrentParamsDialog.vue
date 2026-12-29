@@ -23,7 +23,7 @@ function close() {
       <v-card-title class="ios-margin">
         <v-toolbar color="transparent">
           <v-toolbar-title>{{ t('dialogs.add.params.title') }}</v-toolbar-title>
-          <v-btn icon="mdi-close" @click="close" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" @click="close" />
         </v-toolbar>
       </v-card-title>
 

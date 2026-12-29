@@ -33,19 +33,19 @@ const loading = computed(() => props.state === FeedState.LOADING)
 
     <v-tooltip :text="$t('common.refresh')" location="top">
       <template v-slot:activator="{ props }">
-        <v-btn v-if="!loading" v-bind="props" icon="mdi-sync" density="comfortable" variant="plain" @click.stop="$emit('refreshFeed')" />
+        <v-btn :aria-label="$t('common.refresh')" v-if="!loading" v-bind="props" icon="mdi-sync" density="comfortable" variant="plain" @click.stop="$emit('refreshFeed')" />
       </template>
     </v-tooltip>
 
     <v-tooltip :text="$t('common.edit')" location="top">
       <template v-slot:activator="{ props }">
-        <v-btn v-bind="props" icon="mdi-pencil" density="comfortable" variant="plain" @click.stop="$emit('editFeed')" />
+        <v-btn :aria-label="$t('common.edit')" v-bind="props" icon="mdi-pencil" density="comfortable" variant="plain" @click.stop="$emit('editFeed')" />
       </template>
     </v-tooltip>
 
     <v-tooltip :text="$t('common.delete')" location="top">
       <template v-slot:activator="{ props }">
-        <v-btn v-bind="props" icon="mdi-delete" color="red" density="comfortable" variant="plain" @click.stop="$emit('deleteFeed')" />
+        <v-btn :aria-label="$t('common.delete')" v-bind="props" icon="mdi-delete" color="red" density="comfortable" variant="plain" @click.stop="$emit('deleteFeed')" />
       </template>
     </v-tooltip>
   </div>

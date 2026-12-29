@@ -34,6 +34,26 @@ export const torrentStatuses: Record<TorrentState, TorrentStatus> = {
   [TorrentState.UNKNOWN]: TorrentStatus.ATTENTION
 }
 
+/** Every qBittorrent state that shows as `status`. */
+export function torrentStatesOf(status: TorrentStatus): TorrentState[] {
+  return Object.values(TorrentState).filter(state => torrentStatuses[state] === status)
+}
+
+/** Torrents doing something right now, for the sidebar's "Active" filter. */
+export const activeTorrentStates: readonly TorrentState[] = [
+  TorrentState.UPLOADING,
+  TorrentState.CHECKING_UP,
+  TorrentState.FORCED_UP,
+  TorrentState.ALLOCATING,
+  TorrentState.DOWNLOADING,
+  TorrentState.META_DL,
+  TorrentState.FORCED_META_DL,
+  TorrentState.CHECKING_DL,
+  TorrentState.FORCED_DL,
+  TorrentState.CHECKING_RESUME_DATA,
+  TorrentState.MOVING
+]
+
 /**
  * qBittorrent 5 renamed `pausedDL` / `pausedUP` to `stoppedDL` / `stoppedUP`.
  * The colours, filters and translations all use the old names.

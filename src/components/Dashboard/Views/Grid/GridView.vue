@@ -12,6 +12,8 @@ defineEmits<{
   onCheckboxClick: [torrent: TorrentType]
   onTorrentClick: [e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }, torrent: TorrentType]
   onTorrentDblClick: [torrent: TorrentType]
+  /** Enter on a focused torrent */
+  onTorrentOpen: [torrent: TorrentType]
   onTorrentRightClick: [e: MouseEvent, torrent: TorrentType]
   startPress: [e: Touch, torrent: TorrentType]
   endPress: []
@@ -42,13 +44,20 @@ const dashboardStore = useDashboardStore()
         <v-expand-x-transition>
           <v-btn
             v-if="dashboardStore.isSelectionMultiple"
+            :aria-label="$t('autonomi.a11y.selectTorrent', { name: torrent.name })"
+            :aria-pressed="dashboardStore.isTorrentInSelection(torrent.hash)"
             :color="`torrent-${torrent.state}`"
             :icon="dashboardStore.isTorrentInSelection(torrent.hash) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
             class="mr-2"
             variant="text"
             @click="$emit('onCheckboxClick', torrent)" />
         </v-expand-x-transition>
-        <GridTorrent :torrent="torrent" @onTorrentClick="(e, t) => $emit('onTorrentClick', e, t)" />
+        <GridTorrent
+          :torrent="torrent"
+          tabindex="0"
+          @keydown.enter.self="$emit('onTorrentOpen', torrent)"
+          @mousedown.shift.prevent
+          @onTorrentClick="(e, t) => $emit('onTorrentClick', e, t)" />
       </div>
     </v-col>
   </v-row>

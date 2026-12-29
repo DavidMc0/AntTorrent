@@ -1,4 +1,4 @@
-import { random } from '@ctrl/tinycolor'
+import { mostReadable, random } from '@ctrl/tinycolor'
 
 function djb2Hash(str: string): number {
   let hash = 5381
@@ -14,6 +14,11 @@ export function getColorFromName(name: string) {
   })
 
   return color.toHexString()
+}
+
+/** Black or white, whichever has more contrast on `background`. One of them always meets WCAG AA. */
+export function getReadableTextColor(background: string) {
+  return mostReadable(background, ['#ffffff', '#000000'])!.toHexString()
 }
 
 export function getRatioColor(ratio: number) {

@@ -29,6 +29,8 @@ async function deleteRule(rule: FeedRule) {
     <v-spacer />
     <div>
       <v-btn
+        :aria-label="$t('dialogs.rss.rule.enabled')"
+        :aria-pressed="value.enabled"
         class="my-2 mr-2"
         :icon="value.enabled ? 'mdi-check' : 'mdi-cancel'"
         :color="value.enabled ? 'accent' : 'red'"
@@ -38,13 +40,13 @@ async function deleteRule(rule: FeedRule) {
 
       <v-tooltip :text="$t('common.edit')" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn v-bind="props" class="my-2 mr-2" icon="mdi-pencil" variant="plain" density="compact" @click="$emit('openRule', value)" />
+          <v-btn :aria-label="$t('common.edit')" v-bind="props" class="my-2 mr-2" icon="mdi-pencil" variant="plain" density="compact" @click="$emit('openRule', value)" />
         </template>
       </v-tooltip>
 
       <v-tooltip :text="$t('common.delete')" location="top">
         <template v-slot:activator="{ props }">
-          <v-btn v-bind="props" class="my-2 mr-2" icon="mdi-delete" color="red" variant="plain" density="compact" @click="deleteRule(value)" />
+          <v-btn :aria-label="$t('common.delete')" v-bind="props" class="my-2 mr-2" icon="mdi-delete" color="red" variant="plain" density="compact" @click="deleteRule(value)" />
         </template>
       </v-tooltip>
     </div>

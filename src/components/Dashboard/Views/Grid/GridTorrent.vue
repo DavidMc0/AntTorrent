@@ -68,7 +68,7 @@ const stateColor = computed(() => current.value.colors[`torrent-${props.torrent.
     height="100%"
     :color="isTorrentSelected ? `torrent-${torrent.state}-darken-3` : undefined"
     @click="$emit('onTorrentClick', $event, torrent)">
-    <v-card-title class="text-wrap text-subtitle-1 pt-1 pb-0">{{ torrent.name }}</v-card-title>
+    <v-card-title class="text-select text-wrap text-subtitle-1 pt-1 pb-0">{{ torrent.name }}</v-card-title>
     <v-card-text>
       <div class="d-flex flex-gap flex-wrap">
         <template v-for="ppt in torrentProperties">

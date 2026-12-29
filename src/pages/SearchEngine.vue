@@ -159,9 +159,9 @@ onBeforeUnmount(() => {
       </v-col>
       <v-col>
         <div class="d-flex justify-end">
-          <v-btn icon="mdi-stop" variant="plain" color="error" @click="stopAllSearch" />
-          <v-btn icon="mdi-toy-brick" variant="plain" color="primary" @click="openPluginManagerDialog" />
-          <v-btn icon="mdi-close" variant="plain" @click="goHome" />
+          <v-btn :aria-label="$t('autonomi.a11y.stopSearches')" icon="mdi-stop" variant="plain" color="error" @click="stopAllSearch" />
+          <v-btn :aria-label="$t('autonomi.a11y.searchPlugins')" icon="mdi-toy-brick" variant="plain" color="primary" @click="openPluginManagerDialog" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" variant="plain" @click="goHome" />
         </div>
       </v-col>
     </v-row>
@@ -176,8 +176,8 @@ onBeforeUnmount(() => {
 
         <v-spacer />
 
-        <v-btn icon="mdi-plus-circle-outline" variant="plain" color="accent" @click="createNewTab" />
-        <v-btn icon="mdi-minus-circle-outline" variant="plain" color="error" :disabled="searchData.length === 1" @click="deleteTab" />
+        <v-btn :aria-label="$t('autonomi.a11y.newTab')" icon="mdi-plus-circle-outline" variant="plain" color="accent" @click="createNewTab" />
+        <v-btn :aria-label="$t('autonomi.a11y.closeTab')" icon="mdi-minus-circle-outline" variant="plain" color="error" :disabled="searchData.length === 1" @click="deleteTab" />
       </v-container>
     </v-row>
 
@@ -249,8 +249,8 @@ onBeforeUnmount(() => {
             {{ formatData(item.fileSize, vuetorrentStore.useBinarySize) }}
           </template>
           <template v-slot:[`item.actions`]="{ item }">
-            <v-btn icon="mdi-open-in-new" variant="flat" density="compact" @click.stop="openLink(item)" />
-            <v-btn icon="mdi-download" variant="flat" density="compact" @click="downloadTorrent(item)"></v-btn>
+            <v-btn :aria-label="$t('autonomi.a11y.openLink')" icon="mdi-open-in-new" variant="flat" density="compact" @click.stop="openLink(item)" />
+            <v-btn :aria-label="$t('autonomi.a11y.download')" icon="mdi-download" variant="flat" density="compact" @click="downloadTorrent(item)"></v-btn>
           </template>
         </v-data-table>
       </v-list-item>

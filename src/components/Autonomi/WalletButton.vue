@@ -4,7 +4,9 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 /**
- * Toolbar wallet status. Adapted from ant-ui's `AppHeader.vue` wallet button
+ * Toolbar wallet status, shown only while a wallet is connected. Connecting
+ * happens where a payment is about to be made: the Publish dialog and
+ * `UnfinishedPayment.vue`. Adapted from ant-ui's `AppHeader.vue` wallet button
  * to VueTorrent's app bar.
  */
 const { t } = useI18n()
@@ -16,7 +18,7 @@ const walletKind = computed(() =>
 </script>
 
 <template>
-  <v-divider inset vertical />
+  <v-divider v-if="walletStore.isConnected" inset vertical />
 
   <v-menu v-if="walletStore.isConnected" location="bottom end">
     <template v-slot:activator="{ props }">
@@ -39,10 +41,6 @@ const walletKind = computed(() =>
       <v-list-item prepend-icon="mdi-logout" :title="t('autonomi.wallet.disconnect')" @click="walletStore.disconnect()" />
     </v-list>
   </v-menu>
-
-  <v-btn v-else class="mx-1 text-none" color="autonomi" variant="outlined" prepend-icon="mdi-wallet-outline" @click="walletStore.connect()">
-    {{ t('autonomi.wallet.connect') }}
-  </v-btn>
 </template>
 
 <style scoped>

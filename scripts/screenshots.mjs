@@ -4,7 +4,10 @@
  *
  *   npm run build-demo
  *   npx playwright-core install chromium      # once
- *   npm run screenshots -- [--out <dir>] [--only <text in the file name>]
+ *   npm run screenshots -- [--out <dir>] [--only <text in the file name>] [--axe <file.json>]
+ *
+ * `--axe` also checks every screen with axe (WCAG 2 A and AA), prints a summary
+ * and writes the details to that file. It only reports: it never fails the run.
  *
  * The output folder also gets a README.md gallery, which GitHub renders.
  *
@@ -13,6 +16,7 @@
  * off, and every request that leaves this machine is blocked.
  */
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright-core'
@@ -21,14 +25,15 @@ import { preview } from 'vite'
 const { values: args } = parseArgs({
   options: {
     out: { type: 'string', default: 'screenshots' },
-    only: { type: 'string', default: '' }
+    only: { type: 'string', default: '' },
+    axe: { type: 'string', default: '' }
   }
 })
 
 const { now, hashes } = JSON.parse(await readFile(new URL('../src/demo/fixed.json', import.meta.url), 'utf8'))
 const NOW = Date.parse(now)
 
-/** Long enough for the sidebar's speed graph to fill exactly: 15 polls, 2 s apart, the first at once. */
+/** Long enough for the demo to settle: 15 polls, 2 s apart, the first at once. */
 const WARM_UP_MS = 29_000
 
 const WORKERS = 4
@@ -51,8 +56,8 @@ const detail = (torrent, tab, ready) => ({ route: `/torrent/${hashes[torrent]}/$
 
 /** Opens Ubuntu's Publish dialog: finished, and not published yet. */
 async function openPublishDialog(page) {
-  await page.locator('.v-window-item--active').getByRole('button', { name: 'Publish to Autonomi' }).click()
-  await page.locator('.v-dialog').getByText('Connect a wallet').waitFor()
+  await page.locator('.v-window-item--active').getByRole('button', { name: 'Publish a permanent copy' }).click()
+  await page.locator('.v-dialog').getByText('Before you publish').waitFor()
   // Until its opening transition ends, the dialog's backdrop takes the clicks.
   await page.clock.runFor(500)
 }
@@ -80,6 +85,14 @@ const VIEWS = {
   'dashboard-list': dashboard('list'),
   'dashboard-list-full': { ...dashboard('list'), fullHeight: true },
   'dashboard-grid': dashboard('grid'),
+  'dashboard-no-matches': {
+    ...dashboard(),
+    act: async page => {
+      await page.locator('#searchInput').fill('no such torrent')
+      await page.clock.runFor(1_000)
+      await page.getByText('No torrents match').waitFor()
+    }
+  },
   'add-dialog': {
     ...dashboard(),
     act: async page => {
@@ -148,6 +161,43 @@ async function stableScreenshot(page) {
   throw new Error('the page never stopped changing')
 }
 
+const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js')
+
+/** Runs after the screenshot, so it can't change one. */
+async function checkAccessibility(page) {
+  await page.addScriptTag({ path: AXE })
+  await page.evaluate(() => {
+    window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa'], resultTypes: ['violations'] }).then(({ violations }) => (window.axeViolations = violations))
+  })
+  // axe waits on timers, and the page's clock only moves when told to.
+  for (let attempt = 0; attempt < 600; attempt++) {
+    const violations = await page.evaluate(() => window.axeViolations)
+    if (violations) {
+      return violations.map(({ id, impact, help, nodes }) => ({
+        id,
+        impact,
+        help,
+        nodes: nodes.map(({ target, html, any }) => ({ target: target.join(' '), html: html.slice(0, 200), why: any[0]?.message }))
+      }))
+    }
+    await page.clock.runFor(20)
+  }
+  throw new Error('axe never finished')
+}
+
+/** One line per rule: how bad, how many elements, on how many screens. */
+function axeSummary(report) {
+  const rules = new Map()
+  for (const { id, impact, help, nodes } of Object.values(report).flat()) {
+    const rule = rules.get(id) ?? { impact, help, elements: 0, screens: 0 }
+    rule.elements += nodes.length
+    rule.screens++
+    rules.set(id, rule)
+  }
+  const lines = [...rules].map(([id, { impact, help, elements, screens }]) => `  ${impact}: ${id} (${help}), ${elements} elements on ${screens} screens`)
+  return [`axe: ${rules.size} rules broken over ${Object.keys(report).length} screens`, ...lines.sort()].join('\n')
+}
+
 async function capture(browser, base, theme, viewport, view) {
   const context = await browser.newContext({
     viewport,
@@ -190,7 +240,7 @@ async function capture(browser, base, theme, viewport, view) {
 
     const png = await stableScreenshot(page)
     if (errors.length) throw new Error(`page error: ${errors[0].stack ?? errors[0]}`)
-    return png
+    return { png, violations: args.axe ? await checkAccessibility(page) : [] }
   } finally {
     await context.close()
   }
@@ -226,13 +276,15 @@ try {
 
   // Each capture has its own browser context, so several can run side by side.
   const queue = [...files]
+  const report = {}
   async function work() {
     for (let shot = queue.shift(); shot; shot = queue.shift()) {
       const { name, theme, viewport, file } = shot
       try {
-        const png = await capture(browser, base, theme, viewport, VIEWS[name])
+        const { png, violations } = await capture(browser, base, theme, viewport, VIEWS[name])
         await mkdir(dirname(join(out, file)), { recursive: true })
         await writeFile(join(out, file), png)
+        report[file] = violations
       } catch (error) {
         queue.length = 0
         throw new Error(`${file}: ${error.message}`, { cause: error })
@@ -241,6 +293,13 @@ try {
     }
   }
   await Promise.all(Array.from({ length: WORKERS }, work))
+
+  if (args.axe) {
+    const sorted = Object.fromEntries(files.map(({ file }) => [file, report[file]]))
+    await mkdir(dirname(resolve(args.axe)), { recursive: true })
+    await writeFile(resolve(args.axe), JSON.stringify(sorted, null, 2))
+    console.log(axeSummary(sorted))
+  }
 
   if (!args.only) await writeFile(join(out, 'README.md'), gallery(files))
 } finally {

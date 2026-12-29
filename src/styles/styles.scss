@@ -58,6 +58,51 @@ ul.no-bullet {
   background-color: inherit !important;
 }
 
+/* Vuetify's fixed grey is too faint on a light background. */
+[class*='v-theme--'] .text-grey {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity)) !important;
+}
+
+/* The sidebar is dark in every theme, so it always needs the light colours. */
+.v-navigation-drawer {
+  .text-accent {
+    color: #64ceaa !important;
+  }
+
+  .text-upload,
+  .text-ratio {
+    color: #33c3ff !important;
+  }
+
+  .v-field input::placeholder {
+    opacity: 0.85;
+  }
+
+  .v-select.text-accent,
+  .v-select .text-accent {
+    color: #fff !important;
+  }
+}
+
+/*
+ * Once a field is filled in, Vuetify hides its label from screen readers and
+ * shows a copy that is marked aria-hidden. Hide the real one from sight only.
+ */
+.v-field--active .v-label.v-field-label:not(.v-field-label--floating) {
+  visibility: visible !important;
+  opacity: 0;
+}
+
+/* A field that is off is faded, but its hint should still be readable. */
+.v-input--disabled .v-input__details {
+  opacity: 0.8 !important;
+}
+
+#torrentList [tabindex='0']:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-accent));
+  outline-offset: -2px;
+}
+
 /* scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

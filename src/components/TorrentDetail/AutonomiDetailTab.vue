@@ -44,11 +44,11 @@ async function copyAddress() {
 
 <template>
   <v-card class="mt-3" variant="flat" color="transparent">
-    <v-list density="compact" class="bg-transparent">
+    <v-list density="compact" class="bg-transparent" role="group" tabindex="-1">
       <v-list-item :title="t('autonomi.detail.status')">
         <template v-slot:subtitle>
           <span class="d-inline-flex align-center">
-            <v-progress-circular v-if="isPublishing" indeterminate size="12" width="2" class="mr-2" color="autonomi" />
+            <v-progress-circular v-if="isPublishing" :aria-label="t('autonomi.badge.publishing')" indeterminate size="12" width="2" class="mr-2" color="autonomi" />
             {{ t(`autonomi.detail.statuses.${pin.status}`) }}
           </span>
         </template>
@@ -64,24 +64,27 @@ async function copyAddress() {
           <div class="text-body-2 wrap-anywhere text-select font-mono text-medium-emphasis">{{ pin.address }}</div>
           <div class="text-caption text-medium-emphasis mt-1">{{ t('autonomi.detail.addressHint') }}</div>
           <template v-slot:append>
-            <v-btn icon="mdi-content-copy" variant="text" size="small" :title="t('autonomi.detail.copy')" @click="copyAddress" />
+            <v-btn :aria-label="t('autonomi.detail.copyAddress')" icon="mdi-content-copy" variant="text" size="small" :title="t('autonomi.detail.copy')" @click="copyAddress" />
           </template>
         </v-list-item>
 
         <v-list-item v-if="pin.uploadedAt" :title="t('autonomi.detail.publishedAt')" :subtitle="formatTimeMs(pin.uploadedAt.getTime(), vuetorrentStore.dateFormat)" />
-        <v-list-item v-if="pin.cost !== undefined" :title="t('autonomi.detail.costPaid')" :subtitle="t('autonomi.dialog.cost', { cost: pin.cost.toFixed(2) })" />
+        <v-list-item
+          v-if="pin.cost !== undefined"
+          :title="t('autonomi.detail.costPaid')"
+          :subtitle="pin.cost > 0 && pin.cost < 0.01 ? t('autonomi.dialog.costSmall') : t('autonomi.dialog.cost', { cost: pin.cost.toFixed(2) })" />
       </template>
     </v-list>
 
     <UnfinishedPayment v-if="isHeld" class="mt-2" :hash="torrent.hash" :name="torrent.name" />
-    <v-card v-else-if="canPublish" variant="outlined" color="warning" class="mt-2">
+    <v-card v-else-if="canPublish" variant="outlined" class="mt-2">
       <v-card-text class="text-medium-emphasis">{{ t('autonomi.detail.publishBody') }}</v-card-text>
       <v-card-actions>
         <v-btn v-if="canResume" color="warning" variant="flat" prepend-icon="mdi-cloud-upload" @click="runner.resume(torrent.hash, torrent.name)">
           {{ t('autonomi.detail.resume') }}
         </v-btn>
-        <v-btn v-else color="warning" variant="tonal" prepend-icon="mdi-earth" @click="openPublish">
-          {{ pin.status === 'interrupted' ? t('autonomi.detail.retry') : t('autonomi.dialog.publish.title') + '…' }}
+        <v-btn v-else color="autonomi" variant="flat" prepend-icon="mdi-earth" @click="openPublish">
+          {{ pin.status === 'interrupted' ? t('autonomi.detail.retry') : t('autonomi.menu.publish') }}
         </v-btn>
       </v-card-actions>
     </v-card>

@@ -11,7 +11,13 @@ defineEmits<{ update: [value: void] }>()
       <v-icon icon="mdi-drag-vertical" class="dnd-handle" />
     </td>
     <td>
-      <v-btn density="compact" :icon="property.active ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'" variant="text" @click="$emit('update')" />
+      <v-btn
+        :aria-label="$t(`torrent.properties.${property.name}`)"
+        :aria-pressed="property.active"
+        density="compact"
+        :icon="property.active ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
+        variant="text"
+        @click="$emit('update')" />
     </td>
     <td>{{ $t(`torrent.properties.${property.name}`) }}</td>
   </tr>

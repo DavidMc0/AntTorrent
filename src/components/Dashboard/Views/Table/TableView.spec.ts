@@ -49,6 +49,19 @@ describe('TableView headers', () => {
   })
 })
 
+it('rows can be focused, open with Enter, and have a selectable name', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }))
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const torrent = { hash: 'aaa', name: 'Sintel', state: 'uploading' } as any
+  const wrapper = mount(TableView, { props: { paginatedTorrents: [torrent] }, global: { plugins: [pinia, i18n, vuetify], stubs: ['TableTorrent'] } })
+  const row = wrapper.find('tbody tr')
+  expect(row.attributes('tabindex')).toBe('0')
+  await row.trigger('keydown', { key: 'Enter' })
+  expect(wrapper.emitted('onTorrentOpen')).toEqual([[torrent]])
+  expect(row.find('.text-select').text()).toBe('Sintel')
+})
+
 it('the demo sorts like qBittorrent does', async () => {
   const sizes = (await MockProvider.getInstance().getTorrents({ sort: SortOptions.SIZE, reverse: true })).map(torrent => torrent.size)
   expect(sizes).toEqual([...sizes].sort((a, b) => b - a))

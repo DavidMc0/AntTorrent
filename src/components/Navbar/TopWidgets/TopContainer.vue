@@ -56,7 +56,7 @@ function openSettings() {
 <template>
   <v-tooltip :text="$t('topbar.addTorrents')" location="bottom">
     <template v-slot:activator="{ props }">
-      <v-btn icon="mdi-plus" v-bind="props" @click="openAddTorrentDialog" />
+      <v-btn :aria-label="$t('topbar.addTorrents')" icon="mdi-plus" v-bind="props" @click="openAddTorrentDialog" />
     </template>
   </v-tooltip>
 

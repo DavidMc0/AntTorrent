@@ -12,6 +12,8 @@ defineEmits<{
   onCheckboxClick: [torrent: TorrentType]
   onTorrentClick: [e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }, torrent: TorrentType]
   onTorrentDblClick: [torrent: TorrentType]
+  /** Enter on a focused torrent */
+  onTorrentOpen: [torrent: TorrentType]
   onTorrentRightClick: [e: MouseEvent, torrent: TorrentType]
   startPress: [e: Touch, torrent: TorrentType]
   endPress: []
@@ -22,12 +24,13 @@ const dashboardStore = useDashboardStore()
 </script>
 
 <template>
-  <v-list id="torrentList" class="pa-0">
+  <v-list id="torrentList" class="pa-0" role="list" tabindex="-1">
     <v-list-item
       v-for="torrent in paginatedTorrents"
       :id="`torrent-${torrent.hash}`"
       :class="display.mobile ? 'mb-2' : 'mb-4'"
       class="pa-0"
+      role="listitem"
       @contextmenu="$emit('onTorrentRightClick', $event, torrent)"
       @touchcancel="$emit('endPress')"
       @touchend="$emit('endPress')"
@@ -38,13 +41,20 @@ const dashboardStore = useDashboardStore()
         <v-expand-x-transition>
           <v-btn
             v-if="dashboardStore.isSelectionMultiple"
+            :aria-label="$t('autonomi.a11y.selectTorrent', { name: torrent.name })"
+            :aria-pressed="dashboardStore.isTorrentInSelection(torrent.hash)"
             :color="`torrent-${torrent.state}`"
             :icon="dashboardStore.isTorrentInSelection(torrent.hash) ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
             class="mr-2"
             variant="text"
             @click="$emit('onCheckboxClick', torrent)" />
         </v-expand-x-transition>
-        <ListTorrent :torrent="torrent" @onTorrentClick="(e, t) => $emit('onTorrentClick', e, t)" />
+        <ListTorrent
+          :torrent="torrent"
+          tabindex="0"
+          @keydown.enter.self="$emit('onTorrentOpen', torrent)"
+          @mousedown.shift.prevent
+          @onTorrentClick="(e, t) => $emit('onTorrentClick', e, t)" />
       </div>
     </v-list-item>
   </v-list>

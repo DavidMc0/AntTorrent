@@ -111,14 +111,19 @@ function toggleSelectMode() {
   <div class="d-flex my-3">
     <v-tooltip :text="t('dashboard.toggleSelectMode')" location="top">
       <template v-slot:activator="{ props }">
-        <v-btn :icon="isSelectionMultiple ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'" v-bind="props" variant="plain" @click="toggleSelectMode" />
+        <v-btn
+          :aria-label="t('dashboard.toggleSelectMode')"
+          :icon="isSelectionMultiple ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
+          v-bind="props"
+          variant="plain"
+          @click="toggleSelectMode" />
       </template>
     </v-tooltip>
     <v-menu>
       <template v-slot:activator="{ props: menu }">
         <v-tooltip :text="$t('dashboard.displayMode.title')" location="top">
           <template v-slot:activator="{ props: tooltip }">
-            <v-btn icon v-bind="mergeProps(menu, tooltip)" variant="plain">
+            <v-btn :aria-label="$t('dashboard.displayMode.title')" icon v-bind="mergeProps(menu, tooltip)" variant="plain">
               <v-icon v-if="displayMode === DashboardDisplayMode.LIST" icon="mdi-view-list" />
               <v-icon v-if="displayMode === DashboardDisplayMode.GRID" icon="mdi-view-grid" />
               <v-icon v-if="displayMode === DashboardDisplayMode.TABLE" icon="mdi-table" />
@@ -135,6 +140,7 @@ function toggleSelectMode() {
     <v-tooltip :text="t('dashboard.toggleSortOrder')" location="top">
       <template v-slot:activator="{ props }">
         <v-btn
+          :aria-label="t('dashboard.toggleSortOrder')"
           :icon="sortOptions.reverseOrder ? 'mdi-arrow-down-thin' : 'mdi-arrow-up-thin'"
           v-bind="props"
           variant="plain"

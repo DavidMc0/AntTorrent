@@ -33,9 +33,9 @@ const rssStore = useRssStore()
       <v-spacer />
 
       <div class="d-flex flex-column">
-        <v-btn icon="mdi-open-in-new" variant="text" @click.stop="$emit('open')" />
-        <v-btn color="accent" icon="mdi-check" variant="text" @click.stop="$emit('markAsRead')" />
-        <v-btn icon="mdi-download" variant="text" @click.stop="$emit('download')" />
+        <v-btn :aria-label="$t('autonomi.a11y.openLink')" icon="mdi-open-in-new" variant="text" @click.stop="$emit('open')" />
+        <v-btn :aria-label="$t('autonomi.a11y.markRead')" color="accent" icon="mdi-check" variant="text" @click.stop="$emit('markAsRead')" />
+        <v-btn :aria-label="$t('autonomi.a11y.download')" icon="mdi-download" variant="text" @click.stop="$emit('download')" />
       </div>
     </div>
   </v-list-item>

@@ -9,7 +9,7 @@ import { getFileIcon, typesMap } from './FileIcon'
 import { HistoryKey } from './HistoryKey'
 import { TitleOptions } from './TitleOptions'
 import { ThemeMode } from './ThemeMode'
-import { normaliseTorrentState, TorrentStatus, torrentStatuses } from './TorrentStatus'
+import { activeTorrentStates, normaliseTorrentState, torrentStatesOf, TorrentStatus, torrentStatuses } from './TorrentStatus'
 
 const defaultDateFormat = 'YYYY-MM-DD HH:mm:ss'
 
@@ -29,7 +29,9 @@ export {
   TitleOptions,
   ThemeMode,
   sortOptionOf,
+  activeTorrentStates,
   normaliseTorrentState,
+  torrentStatesOf,
   TorrentStatus,
   torrentStatuses,
   defaultDateFormat

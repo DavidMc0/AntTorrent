@@ -143,7 +143,7 @@ const closeDeleteDialog = async () => {
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-subheader>{{ t('settings.downloads.whenAddTorrent.subheader') }}</v-list-subheader>
 
     <v-list-item>
@@ -209,7 +209,7 @@ const closeDeleteDialog = async () => {
 
         <v-col cols="12">
           <div class="d-flex align-center">
-            <span><v-checkbox-btn v-model="preferenceStore.preferences!.temp_path_enabled" /></span>
+            <span><v-checkbox-btn v-model="preferenceStore.preferences!.temp_path_enabled" :aria-label="t('settings.downloads.saveManagement.keepIncomplete')" /></span>
             <v-text-field
               v-model="preferenceStore.preferences!.temp_path"
               :disabled="!preferenceStore.preferences!.temp_path_enabled"
@@ -220,7 +220,7 @@ const closeDeleteDialog = async () => {
 
         <v-col cols="12">
           <div class="d-flex align-center">
-            <span><v-checkbox-btn v-model="isExportDirEnabled" /></span>
+            <span><v-checkbox-btn v-model="isExportDirEnabled" :aria-label="t('settings.downloads.saveManagement.exportDir')" /></span>
             <v-text-field
               v-model="preferenceStore.preferences!.export_dir"
               :disabled="!isExportDirEnabled"
@@ -231,7 +231,7 @@ const closeDeleteDialog = async () => {
 
         <v-col cols="12">
           <div class="d-flex align-center">
-            <span><v-checkbox-btn v-model="isExportDirFinEnabled" /></span>
+            <span><v-checkbox-btn v-model="isExportDirFinEnabled" :aria-label="t('settings.downloads.saveManagement.exportDirFinished')" /></span>
             <v-text-field
               v-model="preferenceStore.preferences!.export_dir_fin"
               :disabled="!isExportDirFinEnabled"

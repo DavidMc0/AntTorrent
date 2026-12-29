@@ -11,7 +11,7 @@ const val = computed(() => props.value(props.torrent))
 <template>
   <td>
     <div style="width: 12em">
-      <v-progress-linear :model-value="val" :max="1" :height="6" :color="color(torrent)" rounded />
+      <v-progress-linear :aria-label="$t('torrent.properties.progress')" :model-value="val" :max="1" :height="6" :color="color(torrent)" rounded />
       <div class="d-flex justify-space-between text-caption">
         <span>{{ formatPercent(val) }}</span>
         <span :title="torrent.stateTooltip">{{ torrent.stateString }}</span>

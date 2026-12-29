@@ -16,6 +16,8 @@ defineEmits<{
   onCheckboxClick: [torrent: TorrentType]
   onTorrentClick: [e: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }, torrent: TorrentType]
   onTorrentDblClick: [torrent: TorrentType]
+  /** Enter on a focused torrent */
+  onTorrentOpen: [torrent: TorrentType]
   onTorrentRightClick: [e: MouseEvent, torrent: TorrentType]
   startPress: [e: Touch, torrent: TorrentType]
   endPress: []
@@ -78,6 +80,9 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
         v-for="torrent in paginatedTorrents"
         :class="getTorrentRowColorClass(torrent)"
         v-ripple
+        tabindex="0"
+        @keydown.enter.self="$emit('onTorrentOpen', torrent)"
+        @mousedown.shift.prevent
         @contextmenu="$emit('onTorrentRightClick', $event, torrent)"
         @touchcancel="$emit('endPress')"
         @touchend="$emit('endPress')"
@@ -87,11 +92,16 @@ const getTorrentRowColorClass = (torrent: TorrentType) => ['cursor-pointer', isT
         @dblclick="$emit('onTorrentDblClick', torrent)">
         <td :class="`pa-0 bg-torrent-${torrent.state}`" />
         <td v-if="dashboardStore.isSelectionMultiple">
-          <v-checkbox-btn :model-value="isTorrentSelected(torrent)" :color="`torrent-${torrent.state}`" variant="text" @click.stop="$emit('onCheckboxClick', torrent)" />
+          <v-checkbox-btn
+            :aria-label="t('autonomi.a11y.selectTorrent', { name: torrent.name })"
+            :model-value="isTorrentSelected(torrent)"
+            :color="`torrent-${torrent.state}`"
+            variant="text"
+            @click.stop="$emit('onCheckboxClick', torrent)" />
         </td>
         <td class="torrent-name">
           <div class="d-flex align-center flex-gap-column-small">
-            <span class="text-truncate" :title="torrent.name">{{ torrent.name }}</span>
+            <span class="text-truncate text-select" :title="torrent.name">{{ torrent.name }}</span>
             <AutonomiStatusIcon :torrent="torrent" />
           </div>
         </td>

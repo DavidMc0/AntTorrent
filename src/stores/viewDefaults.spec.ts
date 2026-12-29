@@ -66,4 +66,19 @@ describe('default view', () => {
     expect(second.dashboard.displayMode).toBe(DashboardDisplayMode.LIST)
     expect(shownColumns(second.settings)).toEqual([...DEFAULT_COLUMNS, 'ratio'])
   })
+
+  it('hides the sidebar statistics once, without touching a view chosen since version 1', async () => {
+    const table = JSON.parse(JSON.stringify(propsData))
+    localStorage.setItem(DASHBOARD, JSON.stringify({ displayMode: 'grid', viewDefaults: 1 }))
+    localStorage.setItem(SETTINGS, JSON.stringify({ _tableProperties: table, showSpeedGraph: true, showSessionStat: true, showAlltimeStat: true, viewDefaults: 1 }))
+
+    const first = start()
+    expect(first.dashboard.displayMode).toBe(DashboardDisplayMode.GRID)
+    expect(first.settings._tableProperties).toEqual(table)
+    expect([first.settings.showSpeedGraph, first.settings.showSessionStat, first.settings.showAlltimeStat]).toEqual([false, false, false])
+
+    first.settings.showSpeedGraph = true
+    await Promise.resolve()
+    expect(start().settings.showSpeedGraph).toBe(true)
+  })
 })

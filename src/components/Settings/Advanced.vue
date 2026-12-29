@@ -72,7 +72,7 @@ onBeforeMount(async () => {
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-subheader>
       {{ t('settings.advanced.qbittorrent.subheader') }} (<a
         href="https://github.com/qbittorrent/qBittorrent/wiki/Explanation-of-Options-in-qBittorrent#Advanced"

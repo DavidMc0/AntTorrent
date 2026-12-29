@@ -1,4 +1,4 @@
-import { getColorFromName, getRatioColor } from './colors'
+import { getColorFromName, getRatioColor, getReadableTextColor } from './colors'
 import { formatDataValue, formatDataUnit, formatData } from './data'
 import { formatEta, formatTimeMs, formatTimeSec } from './datetime'
 import { toPrecision, formatPercent } from './number'
@@ -9,6 +9,7 @@ import { titleCase, capitalize, extractHostname, getDomainBody, splitByUrl, stri
 export {
   getColorFromName,
   getRatioColor,
+  getReadableTextColor,
   formatDataValue,
   formatDataUnit,
   formatData,

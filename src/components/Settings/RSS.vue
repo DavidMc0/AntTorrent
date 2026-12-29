@@ -6,7 +6,7 @@ const vuetorrentStore = useVueTorrentStore()
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-subheader>{{ $t('settings.rss.reader.subheader') }}</v-list-subheader>
 
     <v-list-item>

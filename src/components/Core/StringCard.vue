@@ -3,7 +3,7 @@ defineProps<{ title: string; value: any; color: string }>()
 </script>
 
 <template>
-  <v-sheet color="secondary" rounded="lg" class="pa-3">
+  <v-sheet color="navbar" rounded="lg" class="pa-3">
     <v-row class="text-select">
       <v-col cols="7" :class="`text-subtitle-1 text-${color}`">{{ title }}</v-col>
       <v-col cols="5" :class="`text-${color}`">

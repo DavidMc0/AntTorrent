@@ -4,6 +4,7 @@ import TRC from '@/components/Dashboard/RightClick.vue'
 import GridView from '@/components/Dashboard/Views/Grid/GridView.vue'
 import ListView from '@/components/Dashboard/Views/List/ListView.vue'
 import TableView from '@/components/Dashboard/Views/Table/TableView.vue'
+import AddTorrentDialog from '@/components/Dialogs/AddTorrentDialog.vue'
 import ConfirmDeleteDialog from '@/components/Dialogs/ConfirmDeleteDialog.vue'
 import { useArrayPagination } from '@/composables'
 import { DashboardDisplayMode } from '@/constants/vuetorrent'
@@ -24,6 +25,9 @@ const maindataStore = useMaindataStore()
 const torrentStore = useTorrentStore()
 const { filteredTorrents } = storeToRefs(torrentStore)
 const vuetorrentStore = useVueTorrentStore()
+
+/** Until qBittorrent first answers, "no torrents" only means "not known yet". */
+const hasLoaded = computed(() => maindataStore.serverState.connection_status !== undefined)
 
 const isListView = computed(() => displayMode.value === DashboardDisplayMode.LIST)
 const isGridView = computed(() => displayMode.value === DashboardDisplayMode.GRID)
@@ -66,6 +70,12 @@ function goToInfo(torrent: TorrentType) {
   if (!isSelectionMultiple.value) {
     router.push({ name: 'torrentDetail', params: { hash: torrent.hash } })
   }
+}
+
+/** Enter does what a double click does, or selects while several can be selected. */
+function onTorrentOpen(torrent: TorrentType) {
+  if (isSelectionMultiple.value) dashboardStore.toggleSelect(torrent.hash)
+  else goToInfo(torrent)
 }
 
 function onCheckboxClick(torrent: TorrentType) {
@@ -205,6 +215,7 @@ onBeforeUnmount(() => {
           <v-tooltip :text="t('common.selectAll')" location="bottom">
             <template v-slot:activator="{ props }">
               <v-btn
+                :aria-label="t('common.selectAll')"
                 :icon="isAllTorrentsSelected ? 'mdi-checkbox-marked' : 'mdi-checkbox-blank-outline'"
                 class="text-grey"
                 color="transparent"
@@ -218,9 +229,24 @@ onBeforeUnmount(() => {
       </v-expand-transition>
     </v-row>
 
-    <div v-if="filteredTorrents.length === 0" class="mt-5 text-xs-center">
-      <p class="text-grey">{{ t('common.emptyList') }}</p>
-    </div>
+    <v-empty-state
+      v-if="torrentStore.torrents.length > 0 && filteredTorrents.length === 0"
+      icon="mdi-filter-off-outline"
+      :title="t('autonomi.empty.noMatches.title')"
+      :text="t('autonomi.empty.noMatches.text')">
+      <template v-slot:actions>
+        <v-btn color="accent" variant="flat" @click="torrentStore.clearFilters()">{{ t('autonomi.empty.noMatches.action') }}</v-btn>
+      </template>
+    </v-empty-state>
+    <v-empty-state
+      v-else-if="hasLoaded && filteredTorrents.length === 0"
+      icon="mdi-tray-arrow-down"
+      :title="t('autonomi.empty.noTorrents.title')"
+      :text="t('autonomi.empty.noTorrents.text')">
+      <template v-slot:actions>
+        <v-btn color="accent" variant="flat" prepend-icon="mdi-plus" @click="dialogStore.createDialog(AddTorrentDialog)">{{ t('autonomi.empty.noTorrents.action') }}</v-btn>
+      </template>
+    </v-empty-state>
 
     <div v-if="vuetorrentStore.isPaginationOnTop && !vuetorrentStore.isInfiniteScrollActive && pageCount > 1">
       <v-pagination v-model="currentPage" :length="pageCount" next-icon="mdi-menu-right" prev-icon="mdi-menu-left" @input="scrollToTop" />
@@ -231,6 +257,7 @@ onBeforeUnmount(() => {
       :paginated-torrents="paginatedTorrents"
       @onTorrentClick="onTorrentClick"
       @onTorrentDblClick="goToInfo"
+      @onTorrentOpen="onTorrentOpen"
       @onCheckboxClick="onCheckboxClick"
       @onTorrentRightClick="onTorrentRightClick"
       @startPress="startPress"
@@ -241,15 +268,17 @@ onBeforeUnmount(() => {
       :paginated-torrents="paginatedTorrents"
       @onTorrentClick="onTorrentClick"
       @onTorrentDblClick="goToInfo"
+      @onTorrentOpen="onTorrentOpen"
       @onCheckboxClick="onCheckboxClick"
       @onTorrentRightClick="onTorrentRightClick"
       @startPress="startPress"
       @endPress="endPress" />
     <TableView
-      v-else-if="isTableView"
+      v-else-if="isTableView && filteredTorrents.length > 0"
       :paginated-torrents="paginatedTorrents"
       @onTorrentClick="onTorrentClick"
       @onTorrentDblClick="goToInfo"
+      @onTorrentOpen="onTorrentOpen"
       @onCheckboxClick="onCheckboxClick"
       @onTorrentRightClick="onTorrentRightClick"
       @startPress="startPress"

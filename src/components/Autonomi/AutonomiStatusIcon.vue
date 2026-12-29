@@ -34,7 +34,15 @@ function openDetail() {
 <template>
   <v-tooltip v-if="status" location="top" :text="status.text">
     <template v-slot:activator="{ props: tooltip }">
-      <v-icon v-bind="tooltip" :icon="status.icon" :color="status.color" :aria-label="status.text" size="small" @click.stop="openDetail" @dblclick.stop />
+      <v-icon
+        v-bind="tooltip"
+        :icon="status.icon"
+        :color="status.color"
+        :aria-label="status.text"
+        size="small"
+        @click.stop="openDetail"
+        @keydown.enter="openDetail"
+        @dblclick.stop />
     </template>
   </v-tooltip>
 </template>

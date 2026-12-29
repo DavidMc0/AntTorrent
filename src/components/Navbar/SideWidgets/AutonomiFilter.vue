@@ -20,15 +20,16 @@ function clearFilter() {
 </script>
 
 <template>
-  <v-list class="pb-0 inherit-fg">
+  <v-list class="pb-0 inherit-fg" role="group" tabindex="-1" :aria-label="t('autonomi.filter.title')">
     <v-list-item class="px-0 pb-3">
       <v-list-item-title class="px-0 text-uppercase ml-1 font-weight-light text-subtitle-2">
         {{ t('autonomi.filter.title') }}
       </v-list-item-title>
       <v-select
         v-model="autonomiFilter"
+        :aria-label="t('autonomi.filter.title')"
         :items="items"
-        :placeholder="t('navbar.side.filters.disabled')"
+        :placeholder="t('autonomi.filter.all')"
         bg-color="secondary"
         class="text-accent pt-1"
         density="compact"

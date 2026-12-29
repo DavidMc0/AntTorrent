@@ -8,6 +8,10 @@ import '@mdi/font/css/materialdesignicons.css'
 export default createVuetify({
   components,
   directives,
+  defaults: {
+    // Otherwise every closed tooltip sits in the page as an empty one.
+    VTooltip: { eager: false }
+  },
   display: {
     mobileBreakpoint: 'sm'
   },

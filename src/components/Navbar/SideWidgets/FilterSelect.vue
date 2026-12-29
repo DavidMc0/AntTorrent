@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { TorrentState } from '@/constants/qbit'
+import { activeTorrentStates, TorrentStatus } from '@/constants/vuetorrent'
 import { useMaindataStore, useTorrentStore, useVueTorrentStore } from '@/stores'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
@@ -7,10 +7,10 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { categories: _categories, tags: _tags, trackers: _trackers } = storeToRefs(useMaindataStore())
-const { statusFilter, categoryFilter, tagFilter, trackerFilter } = storeToRefs(useTorrentStore())
+const { statusFilter, statusFilterName, statusGroups, categoryFilter, tagFilter, trackerFilter } = storeToRefs(useTorrentStore())
 const vueTorrentStore = useVueTorrentStore()
 
-const statuses = computed(() => Object.values(TorrentState).map(state => ({ title: t(`torrent.state.${state}`), value: state })))
+const statuses = computed(() => Object.values(TorrentStatus).map(status => ({ title: t(`autonomi.status.${status}`), value: status })))
 const categories = computed(() => [{ title: t('navbar.side.filters.uncategorized'), value: '' }, ..._categories.value.map(c => ({ title: c.name, value: c.name }))])
 const tags = computed(() => [{ title: t('navbar.side.filters.untagged'), value: null }, ..._tags.value.map(tag => ({ title: tag, value: tag }))])
 const trackers = computed(() => [{ title: t('navbar.side.filters.untracked'), value: '' }, ..._trackers.value.map(tracker => ({ title: tracker, value: tracker }))])
@@ -20,19 +20,7 @@ function selectAllStatuses() {
 }
 
 function selectActive() {
-  statusFilter.value = [
-    TorrentState.UPLOADING,
-    TorrentState.CHECKING_UP,
-    TorrentState.FORCED_UP,
-    TorrentState.ALLOCATING,
-    TorrentState.DOWNLOADING,
-    TorrentState.META_DL,
-    TorrentState.FORCED_META_DL,
-    TorrentState.CHECKING_DL,
-    TorrentState.FORCED_DL,
-    TorrentState.CHECKING_RESUME_DATA,
-    TorrentState.MOVING
-  ]
+  statusFilter.value = [...activeTorrentStates]
 }
 
 function selectAllCategories() {
@@ -49,15 +37,16 @@ function selectAllTrackers() {
 </script>
 
 <template>
-  <v-list class="pb-0 inherit-fg">
+  <v-list class="pb-0 inherit-fg" role="group" tabindex="-1" :aria-label="t('autonomi.a11y.filters')">
     <v-list-item class="px-0 pb-3">
       <v-list-item-title class="px-0 text-uppercase ml-1 font-weight-light text-subtitle-2">
         {{ t('navbar.side.filters.state') }}
       </v-list-item-title>
       <v-select
-        v-model="statusFilter"
-        :items="statuses.sort((a, b) => a.title.localeCompare(b.title))"
-        :placeholder="t('navbar.side.filters.disabled')"
+        v-model="statusGroups"
+        :aria-label="t('navbar.side.filters.state')"
+        :items="statuses"
+        :placeholder="t('autonomi.filter.all')"
         bg-color="secondary"
         class="text-accent pt-1"
         density="compact"
@@ -70,8 +59,9 @@ function selectAllTrackers() {
           <v-divider />
         </template>
         <template v-slot:selection="{ item, index }">
-          <span v-if="index === 0 && statusFilter.length === 1" class="text-accent">{{ t(`torrent.state.${item.props.value}`) }}</span>
-          <span v-else-if="index === 0" class="text-accent">{{ t('navbar.side.filters.activeFilter', statusFilter.length) }}</span>
+          <span v-if="index === 0 && statusFilterName === 'active'" class="text-accent">{{ t('common.active') }}</span>
+          <span v-else-if="index === 0 && statusGroups.length === 1" class="text-accent">{{ item.props.title }}</span>
+          <span v-else-if="index === 0" class="text-accent">{{ t('navbar.side.filters.activeFilter', statusGroups.length) }}</span>
         </template>
       </v-select>
     </v-list-item>
@@ -82,8 +72,9 @@ function selectAllTrackers() {
       </v-list-item-title>
       <v-select
         v-model="categoryFilter"
+        :aria-label="t('navbar.side.filters.category')"
         :items="categories"
-        :placeholder="t('navbar.side.filters.disabled')"
+        :placeholder="t('autonomi.filter.all')"
         bg-color="secondary"
         class="text-accent pt-1"
         density="compact"
@@ -111,8 +102,9 @@ function selectAllTrackers() {
       </v-list-item-title>
       <v-select
         v-model="tagFilter"
+        :aria-label="t('navbar.side.filters.tag')"
         :items="tags"
-        :placeholder="t('navbar.side.filters.disabled')"
+        :placeholder="t('autonomi.filter.all')"
         bg-color="secondary"
         class="text-accent pt-1"
         density="compact"
@@ -140,8 +132,9 @@ function selectAllTrackers() {
       </v-list-item-title>
       <v-select
         v-model="trackerFilter"
+        :aria-label="t('navbar.side.filters.tracker')"
         :items="trackers"
-        :placeholder="t('navbar.side.filters.disabled')"
+        :placeholder="t('autonomi.filter.all')"
         bg-color="secondary"
         class="text-accent pt-1"
         density="compact"

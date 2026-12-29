@@ -38,8 +38,13 @@ function defaultTableProperties(): PropertyData {
   return props
 }
 
-const serializer = viewDefaultsSerializer(saved => {
-  saved._tableProperties = defaultTableProperties()
+const serializer = viewDefaultsSerializer((saved, from) => {
+  if (from < 1) saved._tableProperties = defaultTableProperties()
+  if (from < 2) {
+    saved.showSpeedGraph = false
+    saved.showSessionStat = false
+    saved.showAlltimeStat = false
+  }
 })
 
 export const useVueTorrentStore = defineStore(
@@ -54,9 +59,9 @@ export const useVueTorrentStore = defineStore(
       dark: DarkLegacy.id
     })
     const showFreeSpace = ref(true)
-    const showSpeedGraph = ref(true)
-    const showSessionStat = ref(true)
-    const showAlltimeStat = ref(true)
+    const showSpeedGraph = ref(false)
+    const showSessionStat = ref(false)
+    const showAlltimeStat = ref(false)
     const showCurrentSpeed = ref(true)
     const showTrackerFilter = ref(false)
     const showSpeedInTitle = ref(false)
@@ -317,9 +322,9 @@ export const useVueTorrentStore = defineStore(
         theme.light = LightLegacy.id
         theme.dark = DarkLegacy.id
         showFreeSpace.value = true
-        showSpeedGraph.value = true
-        showSessionStat.value = true
-        showAlltimeStat.value = true
+        showSpeedGraph.value = false
+        showSessionStat.value = false
+        showAlltimeStat.value = false
         showCurrentSpeed.value = true
         showTrackerFilter.value = false
         showSpeedInTitle.value = false

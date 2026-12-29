@@ -12,7 +12,7 @@ defineProps<{ torrent: Torrent; isActive: boolean }>()
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-item>
       <v-expansion-panels>
         <PanelDatetime :torrent="torrent" />

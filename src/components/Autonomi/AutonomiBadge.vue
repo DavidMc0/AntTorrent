@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
 import { usePublishRunner } from '@/composables'
-import { TorrentState } from '@/constants/qbit'
 import { useAutonomiStore, useDialogStore } from '@/stores'
 import { Torrent } from '@/types/vuetorrent'
 import { computed } from 'vue'
@@ -10,7 +9,7 @@ import { useRouter } from 'vue-router'
 
 const props = defineProps<{
   torrent: Torrent
-  /** Adds an "Autonomi" caption, matching the other fields in list and grid views. */
+  /** Adds a caption, matching the other fields in list and grid views. */
   labelled?: boolean
 }>()
 
@@ -23,11 +22,8 @@ const runner = usePublishRunner()
 const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
 /** An unfinished payment: the detail tab explains it before offering to continue. */
 const hold = computed(() => autonomiStore.paymentHold(props.torrent.hash))
-const isComplete = computed(() => props.torrent.progress >= 1)
-/** The files may not be on disk, so there is nothing safe to offer. */
-const isBroken = computed(() => [TorrentState.ERROR, TorrentState.MISSING_FILES].includes(props.torrent.state))
-/** Unfinished, never-published torrents show nothing, caption included. */
-const hasContent = computed(() => pin.value.status !== 'unpinned' || isComplete.value)
+/** Nothing, caption included, until a publish has begun. Publishing starts from the row's menu or the detail tab. */
+const hasContent = computed(() => pin.value.status !== 'unpinned')
 
 /** Opens the full Publish dialog, attestation and all — never a one-click publish. */
 function openPublish() {
@@ -43,7 +39,7 @@ function openDetail() {
   <span v-if="hasContent" class="autonomi-badge" :class="{ 'd-flex flex-column': labelled }" @click.stop @dblclick.stop>
     <span v-if="labelled" class="text-caption text-grey">{{ t('autonomi.column') }}</span>
     <v-chip v-if="pin.status === 'uploading'" size="small" color="autonomi" variant="tonal">
-      <v-progress-circular indeterminate size="12" width="2" class="mr-2" />
+      <v-progress-circular :aria-label="t('autonomi.badge.publishing')" indeterminate size="12" width="2" class="mr-2" />
       {{ t('autonomi.badge.publishing') }}
     </v-chip>
 
@@ -67,16 +63,9 @@ function openDetail() {
       {{ t(`autonomi.payment.${hold}.badge`) }}
     </v-chip>
 
-    <v-chip v-else-if="pin.status === 'interrupted'" size="small" color="warning" variant="tonal" prepend-icon="mdi-alert" @click="openPublish">
+    <v-chip v-else-if="pin.status === 'interrupted'" size="small" color="warning" variant="flat" prepend-icon="mdi-alert" @click="openPublish">
       {{ t('autonomi.badge.interrupted') }}
     </v-chip>
-
-    <template v-else-if="isComplete">
-      <span v-if="isBroken" class="text-grey">{{ t('autonomi.badge.unavailable') }}</span>
-      <v-chip v-else size="small" color="autonomi" variant="outlined" prepend-icon="mdi-earth" @click="openPublish">
-        {{ t('autonomi.badge.publish') }}
-      </v-chip>
-    </template>
   </span>
 </template>
 

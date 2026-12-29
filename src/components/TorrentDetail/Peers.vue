@@ -150,7 +150,7 @@ onBeforeRouteLeave(() => !addPeersDialog.value)
       </template>
 
       <template #[`item.actions`]="{ item }">
-        <v-btn color="red" icon="mdi-cancel" variant="text" @click="banPeer(item)" />
+        <v-btn :aria-label="$t('autonomi.a11y.banPeer')" color="red" icon="mdi-cancel" variant="text" @click="banPeer(item)" />
       </template>
 
       <template #[`item.country`]="{ item }">
@@ -168,28 +168,30 @@ onBeforeRouteLeave(() => !addPeersDialog.value)
       </template>
 
       <template #[`item.dl_speed`]="{ item }">
-        <span class="text-download">
+        <span>
           {{ formatSpeed(item.dl_speed, vuetorrentStore.useBitSpeed) }}
           ({{ formatData(item.downloaded, vuetorrentStore.useBinarySize) }})
         </span>
       </template>
       <template #[`item.up_speed`]="{ item }">
-        <span class="text-upload">
+        <span>
           {{ formatSpeed(item.up_speed, vuetorrentStore.useBitSpeed) }}
           ({{ formatData(item.uploaded, vuetorrentStore.useBinarySize) }})
         </span>
       </template>
 
       <template #[`item.progress`]="{ item }">
-        <v-progress-linear
-          :model-value="item.progress"
-          :max="1"
-          :height="20"
-          rounded="sm"
-          style="width: 8em"
-          :color="item.progress === 1 ? 'torrent-stalledUP' : 'torrent-downloading'">
-          {{ formatPercent(item.progress) }}
-        </v-progress-linear>
+        <div class="d-flex align-center flex-gap-column">
+          <v-progress-linear
+            :aria-label="$t('torrent.properties.progress')"
+            :model-value="item.progress"
+            :max="1"
+            :height="8"
+            rounded
+            style="width: 5em"
+            :color="item.progress === 1 ? 'torrent-stalledUP' : 'torrent-downloading'" />
+          <span class="text-no-wrap">{{ formatPercent(item.progress) }}</span>
+        </div>
       </template>
       <template #[`item.relevance`]="{ item }">
         {{ formatPercent(item.relevance) }}

@@ -40,7 +40,7 @@ const altDlLimit = computed({
 </script>
 
 <template>
-  <v-list>
+  <v-list role="group" tabindex="-1">
     <v-list-item>
       <v-row :class="$vuetify.display.mobile ? 'flex-column' : 'flex-row'">
         <v-col cols="12" sm="6" class="pa-0">

@@ -74,10 +74,15 @@ onUnmounted(() => {
         <div class="d-flex justify-end">
           <v-tooltip :text="$t(feedsView ? 'rssArticles.toggle.rules' : 'rssArticles.toggle.feeds')" location="top">
             <template #activator="{ props }">
-              <v-btn v-bind="props" icon="mdi-auto-download" variant="plain" @click="toggleFeedsView()" />
+              <v-btn
+                :aria-label="$t(feedsView ? 'rssArticles.toggle.rules' : 'rssArticles.toggle.feeds')"
+                v-bind="props"
+                icon="mdi-auto-download"
+                variant="plain"
+                @click="toggleFeedsView()" />
             </template>
           </v-tooltip>
-          <v-btn icon="mdi-close" variant="plain" @click="goHome()" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" variant="plain" @click="goHome()" />
         </div>
       </v-col>
     </v-row>
@@ -91,7 +96,7 @@ onUnmounted(() => {
       <v-card-title>
         <v-toolbar color="transparent">
           <v-toolbar-title>{{ rssDescription.title }}</v-toolbar-title>
-          <v-btn icon="mdi-close" @click="descriptionDialogVisible = false" />
+          <v-btn :aria-label="$t('common.close')" icon="mdi-close" @click="descriptionDialogVisible = false" />
         </v-toolbar>
       </v-card-title>
 

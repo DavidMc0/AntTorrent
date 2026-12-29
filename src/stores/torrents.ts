@@ -1,5 +1,6 @@
 import { useSearchQuery } from '@/composables'
 import { SortOptions, TorrentState } from '@/constants/qbit'
+import { activeTorrentStates, torrentStatesOf, TorrentStatus } from '@/constants/vuetorrent'
 import { extractHostname } from '@/helpers'
 import qbit from '@/services/qbit'
 import { AddTorrentPayload, GetTorrentPayload } from '@/types/qbit/payloads'
@@ -25,6 +26,32 @@ export const useTorrentStore = defineStore(
     const categoryFilter = ref<string[]>([])
     const tagFilter = ref<(string | null)[]>([])
     const trackerFilter = ref<(string | null)[]>([])
+
+    /**
+     * The plain statuses `statusFilter` covers completely. Setting it picks every
+     * qBittorrent state behind them. `statusFilter` keeps the raw states, so
+     * filters saved by older versions still work.
+     */
+    const statusGroups = computed<TorrentStatus[]>({
+      get: () => Object.values(TorrentStatus).filter(status => torrentStatesOf(status).every(state => statusFilter.value.includes(state))),
+      set: groups => (statusFilter.value = groups.flatMap(torrentStatesOf))
+    })
+
+    /** What to call the status filter, or null if it has no single name. */
+    const statusFilterName = computed<TorrentStatus | 'active' | null>(() => {
+      const covers = (states: readonly TorrentState[]) => states.length === statusFilter.value.length && states.every(state => statusFilter.value.includes(state))
+      if (covers(activeTorrentStates)) return 'active'
+      return Object.values(TorrentStatus).find(status => covers(torrentStatesOf(status))) ?? null
+    })
+
+    function clearFilters() {
+      textFilter.value = ''
+      statusFilter.value = []
+      categoryFilter.value = []
+      tagFilter.value = []
+      trackerFilter.value = []
+      useAutonomiStore().autonomiFilter = []
+    }
 
     type matchFn = (t: Torrent) => boolean
     const matchStatus: matchFn = t => statusFilter.value.includes(t.state)
@@ -164,6 +191,9 @@ export const useTorrentStore = defineStore(
       isTrackerFilterActive,
       textFilter,
       statusFilter,
+      statusGroups,
+      statusFilterName,
+      clearFilters,
       categoryFilter,
       tagFilter,
       trackerFilter,

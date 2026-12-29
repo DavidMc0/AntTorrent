@@ -141,8 +141,8 @@ export const useDashboardStore = defineStore(
         {
           storage: localStorage,
           includePaths: ['displayMode', 'viewDefaults'],
-          serializer: viewDefaultsSerializer(saved => {
-            saved.displayMode = DashboardDisplayMode.TABLE
+          serializer: viewDefaultsSerializer((saved, from) => {
+            if (from < 1) saved.displayMode = DashboardDisplayMode.TABLE
           })
         }
       ]

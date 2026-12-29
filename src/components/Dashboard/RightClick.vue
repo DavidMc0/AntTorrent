@@ -317,28 +317,41 @@ const menuData = computed<RightClickMenuEntryType[]>(() => [
           <div class="d-flex justify-space-around">
             <v-tooltip location="top">
               <template v-slot:activator="{ props }">
-                <v-btn density="compact" variant="plain" icon="mdi-play" v-bind="props" @click="resumeTorrents" />
+                <v-btn :aria-label="$t('dashboard.right_click.top.resume')" density="compact" variant="plain" icon="mdi-play" v-bind="props" @click="resumeTorrents" />
               </template>
               <span>{{ $t('dashboard.right_click.top.resume') }}</span>
             </v-tooltip>
 
             <v-tooltip location="top">
               <template v-slot:activator="{ props }">
-                <v-btn density="compact" variant="plain" icon="mdi-fast-forward" v-bind="props" @click="forceResumeTorrents" />
+                <v-btn
+                  :aria-label="$t('dashboard.right_click.top.force_resume')"
+                  density="compact"
+                  variant="plain"
+                  icon="mdi-fast-forward"
+                  v-bind="props"
+                  @click="forceResumeTorrents" />
               </template>
               <span>{{ $t('dashboard.right_click.top.force_resume') }}</span>
             </v-tooltip>
 
             <v-tooltip location="top">
               <template v-slot:activator="{ props }">
-                <v-btn density="compact" variant="plain" icon="mdi-pause" v-bind="props" @click="pauseTorrents" />
+                <v-btn :aria-label="$t('dashboard.right_click.top.pause')" density="compact" variant="plain" icon="mdi-pause" v-bind="props" @click="pauseTorrents" />
               </template>
               <span>{{ $t('dashboard.right_click.top.pause') }}</span>
             </v-tooltip>
 
             <v-tooltip location="top">
               <template v-slot:activator="{ props }">
-                <v-btn color="red" density="compact" variant="plain" icon="mdi-delete-forever" v-bind="props" @click="deleteTorrents" />
+                <v-btn
+                  :aria-label="$t('dashboard.right_click.top.delete')"
+                  color="red"
+                  density="compact"
+                  variant="plain"
+                  icon="mdi-delete-forever"
+                  v-bind="props"
+                  @click="deleteTorrents" />
               </template>
               <span>{{ $t('dashboard.right_click.top.delete') }}</span>
             </v-tooltip>

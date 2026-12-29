@@ -7,19 +7,22 @@ export const statusColors = {
 
 export const getVariables = (dark: boolean) => ({
   // Main colors
-  accent: '#64CEAA',
+  accent: dark ? '#64CEAA' : '#1B7D5E',
   upload: '#00B3FA',
   ratio: '#00B2F8',
   category: '#04669A',
   tag: '#048B9A',
   tracker: '#C97D09',
-  'ratio-bad': '#eb2a2a',
-  'ratio-almost': '#e78310',
-  'ratio-good': '#36bd58',
-  'ratio-best': '#2e78d8',
+  'ratio-bad': dark ? '#FF6B6B' : '#C62828',
+  'ratio-almost': dark ? '#E78310' : '#A85800',
+  'ratio-good': dark ? '#36BD58' : '#1E7E34',
+  'ratio-best': dark ? '#5B9BF0' : '#1F66C1',
 
   // AntTorrent: teal marks Autonomi UI and published content.
-  autonomi: '#14A3A3',
+  autonomi: dark ? '#14A3A3' : '#0B7A7A',
+
+  // Vuetify's own orange, which it would put white text on.
+  warning: '#FB8C00',
 
   // Active filters chip colors
   'active-global': statusColors.enabled,

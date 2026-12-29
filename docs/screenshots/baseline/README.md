@@ -92,6 +92,24 @@ dark, 800x600
 
 ![dashboard-grid, dark, 800x600](dark/800x600/dashboard-grid.png)
 
+## dashboard-no-matches
+
+light, 1280x800
+
+![dashboard-no-matches, light, 1280x800](light/1280x800/dashboard-no-matches.png)
+
+light, 800x600
+
+![dashboard-no-matches, light, 800x600](light/800x600/dashboard-no-matches.png)
+
+dark, 1280x800
+
+![dashboard-no-matches, dark, 1280x800](dark/1280x800/dashboard-no-matches.png)
+
+dark, 800x600
+
+![dashboard-no-matches, dark, 800x600](dark/800x600/dashboard-no-matches.png)
+
 ## add-dialog
 
 light, 1280x800

@@ -42,8 +42,8 @@ onBeforeMount(async () => {
         <div class="pl-4 py-1 wrap-anywhere">{{ tag }}</div>
         <v-spacer />
         <div class="d-flex">
-          <v-btn icon="mdi-pencil" variant="plain" @click="openTagFormDialog(tag)" />
-          <v-btn icon="mdi-delete" color="red" variant="plain" @click="deleteTag(tag)" />
+          <v-btn :aria-label="$t('common.edit')" icon="mdi-pencil" variant="plain" @click="openTagFormDialog(tag)" />
+          <v-btn :aria-label="$t('common.delete')" icon="mdi-delete" color="red" variant="plain" @click="deleteTag(tag)" />
         </div>
       </v-sheet>
 
@@ -64,8 +64,8 @@ onBeforeMount(async () => {
         <div class="pl-4 py-1 wrap-anywhere">{{ category.name }}</div>
         <v-spacer />
         <div class="d-flex">
-          <v-btn icon="mdi-pencil" variant="plain" @click="openCategoryFormDialog(category)" />
-          <v-btn icon="mdi-delete" color="red" variant="plain" @click="deleteCategory(category)" />
+          <v-btn :aria-label="$t('common.edit')" icon="mdi-pencil" variant="plain" @click="openCategoryFormDialog(category)" />
+          <v-btn :aria-label="$t('common.delete')" icon="mdi-delete" color="red" variant="plain" @click="deleteCategory(category)" />
         </div>
       </v-sheet>
 
