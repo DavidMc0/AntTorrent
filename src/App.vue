@@ -2,6 +2,7 @@
 import AddPanel from '@/components/AddPanel.vue'
 import DnDZone from '@/components/DnDZone.vue'
 import Navbar from '@/components/Navbar/Navbar.vue'
+import { useReloadGuard } from '@/composables'
 import { TitleOptions } from '@/constants/vuetorrent'
 import { formatPercent, formatSpeed } from '@/helpers'
 import { backend } from '@/services/backend'
@@ -34,6 +35,8 @@ const preferencesStore = usePreferenceStore()
 const sidecarsStore = useSidecarsStore()
 const vuetorrentStore = useVueTorrentStore()
 const { language, uiTitleCustom, uiTitleType, useBitSpeed } = storeToRefs(vuetorrentStore)
+
+const reloadGuard = useReloadGuard()
 
 const checkAuthentication = async () => {
   // Under Tauri the qBittorrent client has no usable base URL until Rust
@@ -75,6 +78,7 @@ onBeforeMount(() => {
   checkAuthentication()
   startAutonomi()
   blockContextMenu()
+  document.addEventListener('keydown', reloadGuard.onKeydown, { capture: true })
 })
 
 watch(

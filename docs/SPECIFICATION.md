@@ -641,7 +641,7 @@ Work through these phases in order. Each phase has a brief that can be passed di
 
 **D6 — the compact table is the default view (PR 5).** Default columns: Name, Size, Progress with status, Down, Up, Time left, Seeds. List and grid stay available.
 
-**D7 — the client-only preview is a formal milestone.** It is a clean Windows torrent client with every publishing feature hidden by one build-time flag. **Ask Autonomi about the ant-ui licence now** (§9.7), because the preview depends on the answer.
+**D7 — the client-only preview is a formal milestone.** It is a clean Windows torrent client with every publishing feature hidden by one build-time flag. ~~**Ask Autonomi about the ant-ui licence now** (§9.7), because the preview depends on the answer.~~ **Resolved 2026-12-29 (owner):** no permission is needed from Autonomi, as long as ant-ui is properly attributed (§9.7), so the preview does not wait on this.
 
 **D8 — payment safety comes first (PRs 4 and 7).** The payment-safety gaps in the plan's section 2 must be fixed before any mainnet publish.
 
@@ -1135,6 +1135,8 @@ These must be resolved before or during the build phase indicated. Do not make a
 
 ### 9.1 Before Phase 2 (architecture)
 
+> ℹ **The ant-ui part is resolved (owner, 2026-12-29): no permission needed, attribution required (§9.7).** The rest of this question still stands.
+>
 > ⚠ Open question: Licensing: Confirm GPL-3.0 (VueTorrent) + GPL-3.0 (ant-ui) are compatible for combination as a new distributed application. Confirm ant-client and ant-node binary licences. x0x is dual-licensed MIT/Apache-2.0 — confirm this is compatible with GPL-3.0 combination. Obtain legal sign-off before any public release.
 
 > ℹ Resolved: qBittorrent legal disclaimer pre-acceptance: config key is [LegalNotice] Accepted=true in qBittorrent.ini/conf. Use --profile=<path> flag to keep AntTorrent's qBit config isolated from any existing user installation. Confirmed permitted under qBittorrent's GPL-2.0+ licence. Also resolved: pin qBittorrent to a specific version — check VueTorrent README for compatible API version before Phase 2. (v1.1: the acquisition script does not yet honour this — see the Phase 2 resolved block.)
@@ -1197,19 +1199,23 @@ These must be resolved before or during the build phase indicated. Do not make a
 >
 > ~~⚠ Open question:~~ Augmented magnet links: AntTorrent should output augmented magnet links including an x.as parameter carrying the Autonomi content address (e.g. magnet:?xt=urn:btih:HASH&x.as=AUTONOMI_ADDRESS). This is a low-effort addition to the Autonomi detail tab. Confirm whether to include in v1 or defer.
 
-### 9.7 Licensing — raised Phase 3, one half resolved
+### 9.7 Licensing — raised Phase 3, resolved 2026-12-29
 
 > ℹ **Resolved — AntTorrent ships under GPL-3.0, and that is accepted.** The base repository chosen in §5.0a, **VueTorrent, is GPL-3.0** (verified against the inherited `LICENSE`; it is GPL, not AGPL). AntTorrent is therefore a derivative work: distributing binaries means distributing the whole combined work under GPL-3.0 and making corresponding source available. This was an implicit consequence of the §5.0a base-repo decision that the spec never stated. The project owner has accepted it — there is no intent to charge for AntTorrent or restrict its use — so this is **settled, not a blocker**. Do not re-raise it, and do not propose a permissive relicence: it is not available.
 >
 > Obligations that still apply and must not be dropped: retain VueTorrent's copyright notices and the `LICENSE` file, state the licence in release artifacts, and publish corresponding source for any distributed build. Note the in-app "VueTorrent" wordmark is a *branding* question, not a licence one — GPL does not require keeping it, but the copyright notices must stay.
 
-> ⚠ **Open question — `ant-ui` ships NO licence file, and the owner's stance does not resolve this one.** The entire Rust backend in `src-tauri/` came from `WithAutonomi/ant-ui`, whose tree has no `LICENSE` or `COPYING` at root (confirmed against the pre-merge branch). Absent an explicit grant, default copyright reserves all rights: willingness to be open-source does not confer redistribution rights over **someone else's** code, and AntTorrent cannot license out what it was never licensed to use.
+> ℹ **Resolved (owner, 2026-12-29) — no permission is needed from Autonomi for `ant-ui`, as long as it is properly attributed.** It no longer blocks the preview or any other build. The attribution is in `README.md` and `THIRD_PARTY_NOTICES.md`, and the installer ships the notices with `LICENSE`. The copy AntTorrent started from states GPL-3.0 in its README (kept at `legacy/ant-ui/README.md`).
+>
+> The question as it stood before, kept for context:
+>
+> ~~⚠ **Open question**~~ **— `ant-ui` ships NO licence file, and the owner's stance does not resolve this one.** The entire Rust backend in `src-tauri/` came from `WithAutonomi/ant-ui`, whose tree has no `LICENSE` or `COPYING` at root (confirmed against the pre-merge branch). Absent an explicit grant, default copyright reserves all rights: willingness to be open-source does not confer redistribution rights over **someone else's** code, and AntTorrent cannot license out what it was never licensed to use.
 >
 > Two distinct risks: (a) there may be no right to redistribute `src-tauri/` at all; (b) even with a grant, the terms must be **GPL-3.0 compatible** — MIT and Apache-2.0 are, **GPL-2.0-only is not**, and a GPL-2-only backend combined with a GPL-3 frontend cannot be distributed at all.
 >
-> **2026-12-29 (§6.0 D7): ask now.** The client-only preview is a distributed build and waits on the answer. ant-ui has since gained MIT / Apache-2.0 files, after our fork point (`docs/PROGRESS.md`, 2026-12-10), so a one-line confirmation is what is needed.
+> ~~**2026-12-29 (§6.0 D7): ask now.**~~ (Superseded the same day, above.) The client-only preview is a distributed build and waits on the answer. ant-ui has since gained MIT / Apache-2.0 files, after our fork point (`docs/PROGRESS.md`, 2026-12-10), so a one-line confirmation is what is needed.
 >
-> **Resolve with WithAutonomi before the first distributed build** — not before the next phase. It costs an email now and a re-architecture later. Check `Cargo.toml` metadata and the repository's own README/releases first; the absence of a root licence file may simply be an oversight upstream.
+> ~~**Resolve with WithAutonomi before the first distributed build**~~ (superseded, above) — not before the next phase. It costs an email now and a re-architecture later. Check `Cargo.toml` metadata and the repository's own README/releases first; the absence of a root licence file may simply be an oversight upstream.
 
 ## 10. Glossary
 

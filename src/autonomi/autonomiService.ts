@@ -31,7 +31,19 @@ import type { TorrentFile } from '@/types/qbit/models'
 import { Torrent } from '@/types/vuetorrent'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { formatUnits } from 'viem'
-import { MAX_PAYMENTS_PER_BATCH, merkleWorstCaseAtto, payForMerkleTree, payForQuotes, RawPayment, SerializedPoolCommitment } from './payment'
+import {
+  confirmMerklePayment,
+  confirmQuoteBatch,
+  errorText,
+  MAX_PAYMENTS_PER_BATCH,
+  merkleWorstCaseAtto,
+  payForMerkleTree,
+  PaymentUnknownError,
+  payQuoteBatch,
+  quoteTotalAtto,
+  RawPayment,
+  SerializedPoolCommitment
+} from './payment'
 import { getWagmiConfig } from './wallet'
 
 /** One part of a publish (`EntrySummary` in publish_ops.rs). */
@@ -113,6 +125,33 @@ export class PublishStalledError extends Error {
   }
 }
 
+/**
+ * Why a started payment is unfinished:
+ *  - `partial`: some of it is paid, and the rest certainly is not. Continuing
+ *    pays only the rest.
+ *  - `unknown`: a transaction was sent and its outcome is not known yet.
+ *    Continuing checks it again before paying anything.
+ *  - `unconfirmable`: the wallet never said whether it sent a transaction, so
+ *    there is nothing to check, and paying again might pay twice.
+ */
+export type PaymentHold = 'partial' | 'unknown' | 'unconfirmable'
+
+/**
+ * A payment stopped after ANT was, or may have been, spent. The prepared
+ * publish and what is known of each payment are kept for this session. Unless
+ * the hold is `unconfirmable`, `completePublish(quote)` continues it.
+ */
+export class PaymentIncompleteError extends Error {
+  constructor(
+    readonly quote: PublishQuote,
+    readonly hold: PaymentHold,
+    message: string
+  ) {
+    super(message)
+    this.name = 'PaymentIncompleteError'
+  }
+}
+
 export interface PublishOutcome {
   address: string
   /** ANT actually paid. */
@@ -150,6 +189,103 @@ function toBase64(bytes: Uint8Array): string {
 /** Upper bound for a Merkle publish: each batch's worst case, summed. */
 function merkleUpperBoundAtto(batches: RawQuote['merkle_batches']): bigint {
   return batches.reduce((total, batch) => total + merkleWorstCaseAtto(batch.depth, batch.pool_commitments), 0n)
+}
+
+// ── Payment ledger ──
+
+/** One payment transaction of a publish, and what is known of it. */
+interface PaymentStep {
+  status: 'unpaid' | 'paid' | 'unknown'
+  /** The transaction to check while `unknown`. Null if the wallet never gave one. */
+  txHash: `0x${string}` | null
+  paidAtto: bigint
+  /** Pay it. Throws as `PaymentUnknownError` describes. */
+  pay: () => Promise<bigint>
+  /** Check a transaction already sent. Throws likewise, and never pays. */
+  check: (txHash: `0x${string}`) => Promise<bigint>
+}
+
+interface PaymentLedger {
+  /** Every Merkle batch in quote order, then the wave payments in batches. */
+  steps: PaymentStep[]
+  /** What `confirm_publish` wants, filled in as steps are paid. */
+  txHashes: Record<string, string>
+  winnerPoolHashes: (string | null)[]
+}
+
+/**
+ * Publishes whose payment has started, by publish id. An entry goes only when
+ * the backend takes over with everything paid, or when it is certain that
+ * nothing was paid.
+ */
+const ledgers = new Map<string, PaymentLedger>()
+
+function createLedger(raw: RawQuote): PaymentLedger {
+  const ledger: PaymentLedger = { steps: [], txHashes: {}, winnerPoolHashes: raw.merkle_batches.map(() => null) }
+  const unpaid = { status: 'unpaid', txHash: null, paidAtto: 0n } as const
+
+  raw.merkle_batches.forEach((batch, i) => {
+    const record = (result: { winnerPoolHash: string; totalPaid: bigint }) => {
+      ledger.winnerPoolHashes[i] = result.winnerPoolHash
+      return result.totalPaid
+    }
+    ledger.steps.push({
+      ...unpaid,
+      pay: async () => record(await payForMerkleTree(getWagmiConfig(), batch.depth, batch.pool_commitments, BigInt(batch.timestamp))),
+      check: async txHash => record(await confirmMerklePayment(getWagmiConfig(), txHash))
+    })
+  })
+
+  for (let i = 0; i < raw.wave_payments.length; i += MAX_PAYMENTS_PER_BATCH) {
+    const batch = raw.wave_payments.slice(i, i + MAX_PAYMENTS_PER_BATCH)
+    const record = (result: { txHash: string; totalPaid: bigint }) => {
+      for (const [quoteHash] of batch) ledger.txHashes[quoteHash] = result.txHash
+      return result.totalPaid
+    }
+    // Later batches are never paid before earlier ones, so this and everything
+    // after it is what the allowance still has to cover.
+    const allowance = quoteTotalAtto(raw.wave_payments.slice(i))
+    ledger.steps.push({
+      ...unpaid,
+      pay: async () => record(await payQuoteBatch(getWagmiConfig(), batch, allowance)),
+      check: async txHash => record(await confirmQuoteBatch(getWagmiConfig(), batch, txHash))
+    })
+  }
+  return ledger
+}
+
+/** Run a step's payment or check, and record what it proves. */
+async function settleStep(step: PaymentStep, attempt: () => Promise<bigint>) {
+  try {
+    step.paidAtto = await attempt()
+    step.status = 'paid'
+  } catch (error) {
+    const isUnknown = error instanceof PaymentUnknownError
+    step.status = isUnknown ? 'unknown' : 'unpaid'
+    step.txHash = isUnknown ? error.txHash : null
+    throw error
+  }
+}
+
+/** Pay whatever `ledger` does not show as paid. Stops at the first problem. */
+async function payOutstanding(ledger: PaymentLedger) {
+  // Settle what was already sent before asking the wallet for anything else.
+  for (const step of ledger.steps.filter(s => s.status === 'unknown')) {
+    const { txHash } = step
+    if (!txHash) throw new PaymentUnknownError(null, new Error('check your wallet'))
+    await settleStep(step, () => step.check(txHash)).catch(error => {
+      // Otherwise it certainly failed, so it is simply unpaid again.
+      if (error instanceof PaymentUnknownError) throw error
+    })
+  }
+  for (const step of ledger.steps.filter(s => s.status === 'unpaid')) await settleStep(step, step.pay)
+}
+
+function holdOf(ledger: PaymentLedger): PaymentHold | null {
+  const unknown = ledger.steps.filter(s => s.status === 'unknown')
+  if (unknown.some(s => !s.txHash)) return 'unconfirmable'
+  if (unknown.length > 0) return 'unknown'
+  return ledger.steps.some(s => s.status === 'paid') ? 'partial' : null
 }
 
 // ── API ──
@@ -202,11 +338,14 @@ export async function preparePublish(torrent: Torrent, files: TorrentFile[], exp
  * Step 2: pay and store. Resolves with the manifest's address once every
  * part, the manifest and the beacons are on the network.
  *
- * If the payment itself fails, nothing was spent and the prepared publish is
- * released. If storing falls short *after* payment, it throws
- * `PublishStalledError` and the publish can be resumed against the same
- * payment; any other failure after payment says so in its message. Neither
- * may ever read as success.
+ * If the payment fails and it is certain that nothing was spent, the prepared
+ * publish is released. If anything was, or may have been, spent, it is kept
+ * and this throws `PaymentIncompleteError`; calling it again with the same
+ * quote continues the payment, never repeating a transaction that went through.
+ *
+ * If storing falls short *after* payment, it throws `PublishStalledError` and
+ * the publish can be resumed against the same payment; any other failure after
+ * payment says so in its message. None of these may ever read as success.
  */
 export async function completePublish(quote: PublishQuote): Promise<PublishOutcome> {
   const raw = quote.raw
@@ -215,37 +354,31 @@ export async function completePublish(quote: PublishQuote): Promise<PublishOutco
     return { address: quote.address, costAnt: quote.costAnt }
   }
 
-  const config = getWagmiConfig()
-  let paidAtto = 0n
-  let txHashes: Record<string, string> = {}
-  const winnerPoolHashes: (string | null)[] = []
+  const publishId = raw.publish_id
+  const ledger = ledgers.get(publishId) ?? createLedger(raw)
+  ledgers.set(publishId, ledger)
 
   try {
-    for (const batch of raw.merkle_batches) {
-      const result = await payForMerkleTree(config, batch.depth, batch.pool_commitments, BigInt(batch.timestamp))
-      winnerPoolHashes.push(result.winnerPoolHash)
-      paidAtto += result.totalPaid
-    }
-    if (raw.wave_payments.length > 0) {
-      const result = await payForQuotes(config, raw.wave_payments)
-      txHashes = result.txHashMap
-      paidAtto += result.totalPaid
-    }
+    // Exempts the prepared publish from its 30-minute expiry, and fails before
+    // anything is paid if it has already expired.
+    await invoke('begin_payment', { publishId })
+    await payOutstanding(ledger)
   } catch (error) {
-    // A Merkle publish may have paid some batches before failing; those are
-    // spent. Only release the parked upload when nothing was paid.
-    if (paidAtto === 0n && winnerPoolHashes.length === 0) {
-      await invoke('cancel_publish', { publishId: raw.publish_id }).catch(() => {})
-    }
-    throw new Error(`Payment failed: ${error instanceof Error ? error.message : String(error)}`)
+    const hold = holdOf(ledger)
+    if (hold) throw new PaymentIncompleteError(quote, hold, errorText(error))
+    ledgers.delete(publishId)
+    await invoke('cancel_publish', { publishId, nothingPaid: true }).catch(() => {})
+    throw new Error(`Payment failed: ${errorText(error)}`)
   }
 
+  // From here the backend holds the payment, whichever way storing goes.
+  ledgers.delete(publishId)
   const result = await invoke<RawConfirm>('confirm_publish', {
-    publishId: raw.publish_id,
-    txHashes,
-    winnerPoolHashes
+    publishId,
+    txHashes: ledger.txHashes,
+    winnerPoolHashes: ledger.winnerPoolHashes
   })
-  return settle(result, toAnt(paidAtto))
+  return settle(result, toAnt(ledger.steps.reduce((total, step) => total + step.paidAtto, 0n)))
 }
 
 /**
@@ -261,7 +394,7 @@ function settle(result: RawConfirm, costAnt: number): PublishOutcome {
   return { address: result.address, costAnt }
 }
 
-/** Release a prepared publish the user decided not to pay for. */
+/** Release a prepared publish the user decided not to pay for. Does nothing once payment has started. */
 export async function cancelPublish(quote: PublishQuote): Promise<void> {
-  if (quote.raw) await invoke('cancel_publish', { publishId: quote.raw.publish_id })
+  if (quote.raw && !ledgers.has(quote.raw.publish_id)) await invoke('cancel_publish', { publishId: quote.raw.publish_id, nothingPaid: false })
 }

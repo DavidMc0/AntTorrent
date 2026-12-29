@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDialog } from '@/composables'
+import { useDialog, useReloadGuard } from '@/composables'
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { VForm } from 'vuetify/components'
@@ -10,6 +10,7 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const { isOpened } = useDialog(props.guid)
+const reloadGuard = useReloadGuard()
 
 const form = ref<VForm>()
 const isFormValid = ref(false)
@@ -36,8 +37,12 @@ async function submit() {
   await form.value?.validate()
   if (!isFormValid.value) return
 
+  // Checked before writing: without the reload, the running app would soon
+  // overwrite the imported settings with its own.
+  if (reloadGuard.holdReload('import')) return
+
   window.localStorage.setItem('vuetorrent_webuiSettings', settings.value)
-  location.reload()
+  reloadGuard.reload('import')
 }
 </script>
 

@@ -77,10 +77,18 @@ AntTorrent is built on other people's work:
 
 - [VueTorrent](https://github.com/VueTorrent/VueTorrent) (GPL-3.0): the
   interface is a fork of version 2.9.0, and its full history is kept here.
-- [ant-ui](https://gitlab.com/autonomi/ant-ui), by Autonomi: the starting point
-  for the desktop backend and payments. Its original interface is in `legacy/`.
-- [qBittorrent](https://www.qbittorrent.org) and the Autonomi daemon run as
-  separate programs and are downloaded by the scripts above.
+- [ant-ui](https://gitlab.com/autonomi/ant-ui), by Autonomi (GPL-3.0 at the
+  version used here): the starting point for the desktop backend and payments.
+  Its original interface is in `legacy/`.
+- [ant-client](https://gitlab.com/autonomi/ant-client), by Autonomi (MIT or
+  Apache-2.0): the library that stores and fetches files on the network, and the
+  `ant` daemon, which runs as a separate program.
+- [qBittorrent](https://www.qbittorrent.org) (GPL-2.0 or later): does the
+  downloading and seeding. It runs as a separate, unmodified program.
+
+The scripts above download qBittorrent and the daemon.
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the details, and where to
+get the source of each project.
 
 AntTorrent is licensed under the [GNU GPL v3](LICENSE). It is an independent
 project, not affiliated with or endorsed by Autonomi, qBittorrent or VueTorrent.

@@ -12,6 +12,7 @@ import VTorrentCardGrid from '@/components/Settings/VueTorrent/TorrentCard/Grid.
 import VTorrentCardList from '@/components/Settings/VueTorrent/TorrentCard/List.vue'
 import VTorrentCardTable from '@/components/Settings/VueTorrent/TorrentCard/Table.vue'
 import WebUI from '@/components/Settings/WebUI.vue'
+import { useReloadGuard } from '@/composables'
 import { backend } from '@/services/backend'
 import { useDialogStore, usePreferenceStore, useVueTorrentStore } from '@/stores'
 import { onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
@@ -24,6 +25,7 @@ const { t } = useI18n()
 const dialogStore = useDialogStore()
 const preferenceStore = usePreferenceStore()
 const vuetorrentStore = useVueTorrentStore()
+const reloadGuard = useReloadGuard()
 
 const tabs = [
   { text: t('settings.tabs.vuetorrent.title'), value: 'vuetorrent' },
@@ -53,6 +55,10 @@ const saveSettings = async () => {
   toast.success(t('settings.saveSuccess'))
   await preferenceStore.fetchPreferences()
 
+  // Saved either way. A new backend URL waits for the reload it needs: using
+  // it now would write over records there that were never read.
+  if (reloadGuard.holdReload('saved')) return
+
   const oldInit = backend.isInitialized
   backend.init(vuetorrentStore.backendUrl)
   const newInit = backend.isInitialized
@@ -65,10 +71,10 @@ const saveSettings = async () => {
       }
     }
     location.hash = ''
-    location.reload()
+    reloadGuard.reload('saved')
   } else {
     if (!oldInit && newInit) {
-      location.reload()
+      reloadGuard.reload('saved')
     } else {
       await backend.ping()
     }

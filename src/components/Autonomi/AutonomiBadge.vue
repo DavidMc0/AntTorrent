@@ -21,6 +21,8 @@ const dialogStore = useDialogStore()
 const runner = usePublishRunner()
 
 const pin = computed(() => autonomiStore.getPin(props.torrent.hash))
+/** An unfinished payment: the detail tab explains it before offering to continue. */
+const hold = computed(() => autonomiStore.paymentHold(props.torrent.hash))
 const isComplete = computed(() => props.torrent.progress >= 1)
 /** The files may not be on disk, so there is nothing safe to offer. */
 const isBroken = computed(() => [TorrentState.ERROR, TorrentState.MISSING_FILES].includes(props.torrent.state))
@@ -60,6 +62,10 @@ function openDetail() {
         </v-chip>
       </template>
     </v-tooltip>
+
+    <v-chip v-else-if="hold" size="small" color="warning" variant="flat" prepend-icon="mdi-wallet" @click="openDetail">
+      {{ t(`autonomi.payment.${hold}.badge`) }}
+    </v-chip>
 
     <v-chip v-else-if="pin.status === 'interrupted'" size="small" color="warning" variant="tonal" prepend-icon="mdi-alert" @click="openPublish">
       {{ t('autonomi.badge.interrupted') }}

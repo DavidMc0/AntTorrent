@@ -1,4 +1,4 @@
-import { readContract, writeContract, waitForTransactionReceipt, getAccount, switchChain } from '@wagmi/core'
+import { getAccount, getTransactionReceipt, readContract, switchChain, waitForTransactionReceipt, writeContract } from '@wagmi/core'
 import { getTokenAddress, getVaultAddress, getActiveChainId } from './wallet-config'
 import paymentVaultAbi from './abi/IPaymentVault.json'
 import paymentTokenAbi from './abi/PaymentToken.json'
@@ -31,13 +31,42 @@ export const MAX_PAYMENTS_PER_BATCH = 256
 // actually landed. viem's built-in retry handles RPC propagation lag.
 const RECEIPT_POLL_INTERVAL_MS = 2_000
 
+// wagmi's own default is no timeout at all: a transaction the network dropped
+// would leave the publish "paying" until the app is closed.
+const RECEIPT_TIMEOUT_MS = 180_000
+
 export type RawPayment = [string, string, string] // [quoteHash, rewardsAddress, amount]
 
-export interface PaymentResult {
-  /** Map of quoteHash -> txHash for each payment */
-  txHashMap: Record<string, string>
+/**
+ * A payment was sent, or may have been, and its outcome is not known. It must
+ * never be paid again until its transaction is seen to have failed.
+ *
+ * This is the contract of every payment function below: they return once the
+ * payment is confirmed, throw this when they cannot tell, and throw anything
+ * else only when that payment certainly did not happen.
+ */
+export class PaymentUnknownError extends Error {
+  constructor(
+    /** Null when the wallet never said whether it sent anything. */
+    readonly txHash: `0x${string}` | null,
+    cause: unknown
+  ) {
+    super(txHash ? `Transaction ${txHash} is not confirmed: ${errorText(cause)}` : `The wallet did not say whether it paid: ${errorText(cause)}`)
+    this.name = 'PaymentUnknownError'
+  }
+}
+
+/** The short form of a viem error, whose full message lists the whole call. */
+export function errorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  return (error as { shortMessage?: string }).shortMessage ?? error.message
+}
+
+export interface QuotePaymentResult {
+  /** The transaction that paid, which may be a sped-up replacement. */
+  txHash: string
   totalPaid: bigint
-  /** Total gas cost in wei (ETH) across all transactions (payments + approval) */
+  /** Gas cost in wei (ETH), including any approval */
   gasSpent: bigint
 }
 
@@ -99,31 +128,42 @@ function accountOpt(): { account: any } | {} {
 }
 
 /**
- * Pay for store quotes via the PaymentVault contract (wave-batch path).
- * Handles ERC20 approval and batching (max 256 per tx).
+ * Errors that prove a transaction was never sent. Anything not listed counts
+ * as "may have been sent": a wallet that times out or drops its connection can
+ * still have broadcast. Nonce errors are left out on purpose, because a wallet
+ * that rebroadcasts a transaction which already landed reports one.
  */
-export async function payForQuotes(wagmiConfig: any, payments: RawPayment[]): Promise<PaymentResult> {
-  if (payments.length === 0) {
-    return { txHashMap: {}, totalPaid: 0n, gasSpent: 0n }
+const NOT_SENT_ERRORS = new Set([
+  'UserRejectedRequestError',
+  'UnauthorizedProviderError',
+  'ConnectorNotConnectedError',
+  'ConnectorAccountNotFoundError',
+  'ConnectorChainMismatchError',
+  'ChainMismatchError',
+  'AccountNotFoundError',
+  'SwitchChainError',
+  'InsufficientFundsError',
+  'ExecutionRevertedError',
+  'EstimateGasExecutionError'
+])
+/** EIP-1193 "user rejected", and WalletConnect's own code for it. */
+const REJECTED_CODES = [4001, 5000]
+
+function certainlyNotSent(error: unknown): boolean {
+  for (let e = error as any; e; e = e.cause) {
+    if (NOT_SENT_ERRORS.has(e.name) || REJECTED_CODES.includes(e.code)) return true
   }
+  return false
+}
 
-  await ensureActiveChain(wagmiConfig)
-
-  const totalAmount = payments.reduce((sum, [, , amount]) => sum + BigInt(amount), 0n)
-
-  let gasSpent = await ensureAllowance(wagmiConfig, totalAmount)
-
-  const txHashMap: Record<string, string> = {}
-  for (let i = 0; i < payments.length; i += MAX_PAYMENTS_PER_BATCH) {
-    const batch = payments.slice(i, i + MAX_PAYMENTS_PER_BATCH)
-
-    const input = batch.map(([quoteHash, rewardsAddress, amount]) => [rewardsAddress, amount, quoteHash])
-
-    const hash = await writeContract(wagmiConfig, {
+/** Send one payment to the PaymentVault. Throws as `PaymentUnknownError` describes. */
+async function sendPayment(wagmiConfig: any, functionName: string, args: unknown[]): Promise<`0x${string}`> {
+  try {
+    return await writeContract(wagmiConfig, {
       abi: paymentVaultAbi,
       address: getVaultAddress(),
-      functionName: 'payForQuotes',
-      args: [input],
+      functionName,
+      args,
       chainId: getActiveChainId(),
       // V2-231: override both EIP-1559 fees explicitly. viem only
       // auto-estimates the side that's missing, so passing only one
@@ -135,20 +175,70 @@ export async function payForQuotes(wagmiConfig: any, payments: RawPayment[]): Pr
       maxPriorityFeePerGas: 100_000_000n,
       ...accountOpt()
     })
-
-    const receipt = await waitForTransactionReceipt(wagmiConfig, {
-      hash,
-      chainId: getActiveChainId(),
-      pollingInterval: RECEIPT_POLL_INTERVAL_MS
-    })
-    gasSpent += receiptGasCost(receipt)
-
-    for (const [quoteHash] of batch) {
-      txHashMap[quoteHash] = hash
-    }
+  } catch (error) {
+    throw certainlyNotSent(error) ? error : new PaymentUnknownError(null, error)
   }
+}
 
-  return { txHashMap, totalPaid: totalAmount, gasSpent }
+/**
+ * Wait for a payment that was sent, and return its successful receipt. Throws
+ * as `PaymentUnknownError` describes: a revert or a cancellation in the wallet
+ * means it was not paid; a timeout or an unreachable RPC means we can't tell.
+ */
+async function paymentReceipt(wagmiConfig: any, hash: `0x${string}`) {
+  const chainId = getActiveChainId()
+  let replacement: { reason: 'cancelled' | 'replaced' | 'repriced'; transactionReceipt: { transactionHash: `0x${string}` } } | null = null
+  let receipt
+  let failure: unknown = null
+  try {
+    receipt = await waitForTransactionReceipt(wagmiConfig, {
+      hash,
+      chainId,
+      pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+      timeout: RECEIPT_TIMEOUT_MS,
+      onReplaced: (r: any) => (replacement = r)
+    })
+  } catch (error) {
+    // wagmi throws the same plain Error for a revert as for anything else, so
+    // read the receipt itself to tell "failed" from "don't know".
+    failure = error
+  }
+  // Assigned in a callback, which TypeScript's narrowing does not see.
+  const replaced = replacement as { reason: string; transactionReceipt: { transactionHash: `0x${string}` } } | null
+  if (replaced?.reason === 'cancelled') throw new Error('The payment was cancelled in the wallet')
+  // Some other transaction took its place; it may or may not have paid.
+  if (replaced?.reason === 'replaced') throw new PaymentUnknownError(hash, new Error('it was replaced by another transaction'))
+
+  receipt ??= await getTransactionReceipt(wagmiConfig, { hash: replaced?.transactionReceipt.transactionHash ?? hash, chainId }).catch(() => null)
+  if (!receipt) throw new PaymentUnknownError(hash, failure)
+  if (receipt.status === 'reverted') throw new Error(`The payment transaction failed, so nothing was paid by it: ${errorText(failure)}`)
+  return receipt
+}
+
+/**
+ * Pay for one batch of store quotes (at most `MAX_PAYMENTS_PER_BATCH`) via the
+ * PaymentVault contract (wave-batch path), in one transaction.
+ *
+ * `allowance` is what to approve if the current ERC20 allowance is short: pass
+ * the total of every batch still to pay, so the wallet asks once.
+ */
+export async function payQuoteBatch(wagmiConfig: any, batch: RawPayment[], allowance: bigint): Promise<QuotePaymentResult> {
+  await ensureActiveChain(wagmiConfig)
+  const approvalGas = await ensureAllowance(wagmiConfig, allowance)
+  const input = batch.map(([quoteHash, rewardsAddress, amount]) => [rewardsAddress, amount, quoteHash])
+  const hash = await sendPayment(wagmiConfig, 'payForQuotes', [input])
+  const result = await confirmQuoteBatch(wagmiConfig, batch, hash)
+  return { ...result, gasSpent: result.gasSpent + approvalGas }
+}
+
+/** Find out what became of a quote batch already sent as `hash`. Never pays. */
+export async function confirmQuoteBatch(wagmiConfig: any, batch: RawPayment[], hash: `0x${string}`): Promise<QuotePaymentResult> {
+  const receipt = await paymentReceipt(wagmiConfig, hash)
+  return { txHash: receipt.transactionHash, totalPaid: quoteTotalAtto(batch), gasSpent: receiptGasCost(receipt) }
+}
+
+export function quoteTotalAtto(payments: RawPayment[]): bigint {
+  return payments.reduce((sum, [, , amount]) => sum + BigInt(amount), 0n)
 }
 
 /**
@@ -189,26 +279,15 @@ export async function payForMerkleTree(wagmiConfig: any, depth: number, poolComm
     }))
   }))
 
-  let gasSpent = await ensureAllowance(wagmiConfig, merkleWorstCaseAtto(depth, poolCommitments))
+  const approvalGas = await ensureAllowance(wagmiConfig, merkleWorstCaseAtto(depth, poolCommitments))
+  const hash = await sendPayment(wagmiConfig, 'payForMerkleTree', [depth, commitments, merkleTimestamp])
+  const result = await confirmMerklePayment(wagmiConfig, hash)
+  return { ...result, gasSpent: result.gasSpent + approvalGas }
+}
 
-  const hash = await writeContract(wagmiConfig, {
-    abi: paymentVaultAbi,
-    address: getVaultAddress(),
-    functionName: 'payForMerkleTree',
-    args: [depth, commitments, merkleTimestamp],
-    chainId: getActiveChainId(),
-    // V2-231: override BOTH fees so EIP-1559's maxFee >= maxPriority holds.
-    maxFeePerGas: 1_000_000_000n,
-    maxPriorityFeePerGas: 100_000_000n,
-    ...accountOpt()
-  })
-
-  const receipt = await waitForTransactionReceipt(wagmiConfig, {
-    hash,
-    chainId: getActiveChainId(),
-    pollingInterval: RECEIPT_POLL_INTERVAL_MS
-  })
-  gasSpent += receiptGasCost(receipt)
+/** Find out what became of a Merkle payment already sent as `hash`. Never pays. */
+export async function confirmMerklePayment(wagmiConfig: any, hash: `0x${string}`): Promise<MerklePaymentResult> {
+  const receipt = await paymentReceipt(wagmiConfig, hash)
 
   // Extract winnerPoolHash from MerklePaymentMade event
   for (const log of receipt.logs) {
@@ -223,7 +302,7 @@ export async function payForMerkleTree(wagmiConfig: any, depth: number, poolComm
         return {
           winnerPoolHash: args.winnerPoolHash,
           totalPaid: args.totalAmount,
-          gasSpent
+          gasSpent: receiptGasCost(receipt)
         }
       }
     } catch {
@@ -231,7 +310,8 @@ export async function payForMerkleTree(wagmiConfig: any, depth: number, poolComm
     }
   }
 
-  throw new Error('MerklePaymentMade event not found in transaction receipt')
+  // The transaction succeeded, so it may well have paid: never pay it again.
+  throw new PaymentUnknownError(hash, new Error('MerklePaymentMade event not found in transaction receipt'))
 }
 
 /**
@@ -266,7 +346,8 @@ async function ensureAllowance(wagmiConfig: any, needed: bigint): Promise<bigint
   const receipt = await waitForTransactionReceipt(wagmiConfig, {
     hash,
     chainId: getActiveChainId(),
-    pollingInterval: RECEIPT_POLL_INTERVAL_MS
+    pollingInterval: RECEIPT_POLL_INTERVAL_MS,
+    timeout: RECEIPT_TIMEOUT_MS
   })
   return receiptGasCost(receipt)
 }

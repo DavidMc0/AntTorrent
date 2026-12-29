@@ -67,6 +67,31 @@
       "failed": "Publishing “{name}” failed: {error}",
       "stalled": "Publishing “{name}” is paid but not finished: {error}"
     },
+    "payment": {
+      "partial": {
+        "badge": "Part paid — continue payment",
+        "action": "Continue payment",
+        "body": "Part of the payment for this torrent went through, and the rest did not. Continue to pay only the rest, then finish publishing. Closing AntTorrent abandons what you have already paid.",
+        "toast": "Publishing “{name}” is part paid. Nothing is lost: choose Continue payment to pay only the rest. {error}"
+      },
+      "unknown": {
+        "badge": "Payment not confirmed — check again",
+        "action": "Check payment again",
+        "body": "A payment for this torrent was sent, but AntTorrent could not confirm it. To avoid paying twice, a new publish can't be started. Check again: if the payment went through, publishing continues, and your wallet is asked only for what is still unpaid. Closing AntTorrent abandons what you have already paid.",
+        "toast": "The payment for “{name}” is not confirmed yet. Don't pay again: choose Check payment again. {error}"
+      },
+      "unconfirmable": {
+        "badge": "Payment not confirmed",
+        "body": "AntTorrent asked your wallet to pay for this torrent, but the wallet never said whether it did. To avoid paying twice, this torrent can't be published again for now. Check your wallet's activity. If no payment was sent, restart AntTorrent and publish again. If one was sent, publishing again would pay a second time.",
+        "toast": "AntTorrent can't tell whether your wallet paid for “{name}”, so it won't ask again. Check your wallet's activity. {error}"
+      }
+    },
+    "reload": {
+      "saved": "Settings saved. AntTorrent normally reloads now, but a publish is not finished, and reloading could lose its payment. Some changes will apply the next time you start AntTorrent.",
+      "import": "Settings were not imported. That needs a reload, and a publish is not finished: reloading could lose its payment. Try again once it has finished.",
+      "reset": "Settings were not reset. That needs a reload, and a publish is not finished: reloading could lose its payment. Try again once it has finished.",
+      "shortcut": "AntTorrent did not reload, because a publish is not finished and reloading could lose its payment."
+    },
     "menu": {
       "publish": "Publish to Autonomi…"
     },

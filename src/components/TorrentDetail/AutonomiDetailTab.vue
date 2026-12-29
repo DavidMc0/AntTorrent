@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UnfinishedPayment from '@/components/Autonomi/UnfinishedPayment.vue'
 import PublishConfirmDialog from '@/components/Dialogs/PublishConfirmDialog.vue'
 import { usePublishRunner } from '@/composables'
 import { formatTimeMs } from '@/helpers'
@@ -22,6 +23,8 @@ const isPublishing = computed(() => pin.value.status === 'uploading')
 const canPublish = computed(() => props.torrent.progress >= 1 && ['unpinned', 'interrupted'].includes(pin.value.status))
 /** Paid this session but not fully stored: finishing needs no dialog and no payment. */
 const canResume = computed(() => pin.value.status === 'interrupted' && autonomiStore.canResume(props.torrent.hash))
+/** Part paid, or perhaps paid: publishing afresh could pay twice. */
+const isHeld = computed(() => pin.value.status === 'interrupted' && autonomiStore.paymentHold(props.torrent.hash) !== null)
 
 function openPublish() {
   dialogStore.createDialog(PublishConfirmDialog, { hash: props.torrent.hash })
@@ -70,7 +73,8 @@ async function copyAddress() {
       </template>
     </v-list>
 
-    <v-card v-if="canPublish" variant="outlined" color="warning" class="mt-2">
+    <UnfinishedPayment v-if="isHeld" class="mt-2" :hash="torrent.hash" :name="torrent.name" />
+    <v-card v-else-if="canPublish" variant="outlined" color="warning" class="mt-2">
       <v-card-text class="text-medium-emphasis">{{ t('autonomi.detail.publishBody') }}</v-card-text>
       <v-card-actions>
         <v-btn v-if="canResume" color="warning" variant="flat" prepend-icon="mdi-cloud-upload" @click="runner.resume(torrent.hash, torrent.name)">

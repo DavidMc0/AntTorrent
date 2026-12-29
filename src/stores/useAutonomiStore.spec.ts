@@ -1,9 +1,10 @@
 import * as service from '@/autonomi/autonomiService'
+import pinia from '@/plugins/pinia'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { useTorrentStore } from './torrents'
-import { useAutonomiStore } from './useAutonomiStore'
+import { clearLocalSettings, useAutonomiStore } from './useAutonomiStore'
 
 function torrent(hash: string, progress: number) {
   return { hash, progress, name: hash, state: 'stalledUP', category: '', tags: [], tracker: '' } as any
@@ -180,5 +181,106 @@ describe('useAutonomiStore — stalled publishes (Phase 6)', () => {
     await expect(autonomi.publish('aaa', quote)).rejects.toThrow('Payment failed')
     expect(autonomi.canResume('aaa')).toBe(false)
     await expect(autonomi.resume('aaa')).rejects.toThrow('Nothing to resume')
+    // Nothing was paid, so it can simply be published again.
+    expect(autonomi.paymentHold('aaa')).toBeNull()
+  })
+})
+
+describe('useAutonomiStore — unfinished payments', () => {
+  const quote = (id: string) => ({ id, costAnt: 2, costIsUpperBound: false, payments: 2, isFolder: false, address: 'cd'.repeat(32), raw: null })
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it.each(['partial', 'unknown', 'unconfirmable'] as const)('refuses a fresh publish while a payment is %s', async hold => {
+    const autonomi = useAutonomiStore()
+    const complete = vi.spyOn(service, 'completePublish').mockRejectedValue(new service.PaymentIncompleteError(quote('first'), hold, 'x'))
+    const cancel = vi.spyOn(service, 'cancelPublish').mockResolvedValue()
+    await expect(autonomi.publish('aaa', quote('first'))).rejects.toThrow()
+    expect(autonomi.paymentHold('aaa')).toBe(hold)
+    expect(autonomi.getPin('aaa').status).toBe('interrupted')
+    // Like a stall, it dies with the process, so it is never persisted.
+    expect(JSON.stringify(autonomi.$state)).not.toContain('first')
+
+    await expect(autonomi.publish('aaa', quote('second'))).rejects.toThrow('unfinished payment')
+    expect(complete).toHaveBeenCalledTimes(1)
+    // Only the new, unpaid quote is released.
+    expect(cancel.mock.calls.map(([q]) => q.id)).toEqual(['second'])
+    expect(autonomi.paymentHold('aaa')).toBe(hold)
+  })
+
+  it('continues with the same quote, through to published', async () => {
+    const autonomi = useAutonomiStore()
+    const complete = vi
+      .spyOn(service, 'completePublish')
+      .mockRejectedValueOnce(new service.PaymentIncompleteError(quote('first'), 'partial', 'x'))
+      .mockResolvedValueOnce({ address: 'cd'.repeat(32), costAnt: 2 })
+    await expect(autonomi.publish('aaa', quote('first'))).rejects.toThrow()
+
+    await autonomi.continuePayment('aaa')
+    expect(complete.mock.calls[1][0].id).toBe('first')
+    expect(autonomi.getPin('aaa').status).toBe('pinned')
+    expect(autonomi.getPin('aaa').cost).toBe(2)
+    expect(autonomi.paymentHold('aaa')).toBeNull()
+    expect(autonomi.hasUnfinishedPublish()).toBe(false)
+  })
+
+  it('refuses a fresh publish of a stalled one, which is already paid', async () => {
+    const autonomi = useAutonomiStore()
+    vi.spyOn(service, 'completePublish').mockRejectedValue(new service.PublishStalledError('pub-1', 2, 'short'))
+    await expect(autonomi.publish('aaa', quote('first'))).rejects.toThrow('short')
+    await expect(autonomi.publish('aaa', quote('second'))).rejects.toThrow('unfinished payment')
+    expect(autonomi.canResume('aaa')).toBe(true)
+  })
+
+  it('does not pay twice when asked to continue twice at once', async () => {
+    const autonomi = useAutonomiStore()
+    const complete = vi.spyOn(service, 'completePublish').mockRejectedValueOnce(new service.PaymentIncompleteError(quote('first'), 'partial', 'x'))
+    await expect(autonomi.publish('aaa', quote('first'))).rejects.toThrow()
+
+    complete.mockReturnValue(new Promise(() => {}))
+    void autonomi.continuePayment('aaa')
+    await expect(autonomi.continuePayment('aaa')).rejects.toThrow('already being published')
+    expect(complete).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('clearLocalSettings', () => {
+  const KEY = 'vuetorrent_autonomiPins'
+  afterEach(() => localStorage.clear())
+
+  it('clears settings but keeps the publish records', () => {
+    const pins = { aaa: { status: 'pinned', address: 'deadbeef', cost: 0.5 }, bbb: { status: 'interrupted' } }
+    localStorage.setItem(KEY, JSON.stringify({ pins, hasPublished: true, autonomiFilter: ['pinned'], isAutonomiFilterActive: true }))
+    localStorage.setItem('vuetorrent_webuiSettings', '{}')
+    sessionStorage.setItem('vuetorrent_navbar', '{}')
+
+    clearLocalSettings()
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ pins, hasPublished: true })
+    expect(localStorage).toHaveLength(1)
+    expect(sessionStorage).toHaveLength(0)
+  })
+
+  it('uses the key the store is really saved under', async () => {
+    const app = createApp({})
+    app.use(pinia)
+    setActivePinia(pinia)
+    useAutonomiStore().markPinned('aaa', 'deadbeef')
+    await vi.waitFor(() => expect(localStorage.getItem(KEY)).toContain('deadbeef'))
+  })
+
+  it('keeps records it cannot read, and invents none', () => {
+    localStorage.setItem(KEY, 'not json')
+    clearLocalSettings()
+    expect(localStorage.getItem(KEY)).toBe('not json')
+
+    localStorage.clear()
+    clearLocalSettings()
+    expect(localStorage).toHaveLength(0)
   })
 })

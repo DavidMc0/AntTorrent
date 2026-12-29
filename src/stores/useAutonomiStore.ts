@@ -1,8 +1,8 @@
-import { completePublish, PublishOutcome, PublishQuote, PublishStalledError, resumePublish } from '@/autonomi/autonomiService'
+import { cancelPublish, completePublish, PaymentHold, PaymentIncompleteError, PublishOutcome, PublishQuote, PublishStalledError, resumePublish } from '@/autonomi/autonomiService'
 import { backendStorage } from '@/services/backend'
 import { Torrent } from '@/types/vuetorrent'
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, watch } from 'vue'
 import { useTorrentStore } from './torrents'
 
 /**
@@ -43,6 +43,30 @@ const pinSerializer = {
     }
     return parsed
   }
+}
+
+/** Where the persistence plugin puts this store: `plugins/pinia.ts`'s prefix, then the item's key. */
+const RECORDS_KEY = 'vuetorrent_autonomiPins'
+
+/**
+ * Clear all local settings except the publish records, which are the only
+ * trace of what the user has paid for. The sidebar filter saved with them is a
+ * setting, so it is reset.
+ */
+export function clearLocalSettings() {
+  const saved = localStorage.getItem(RECORDS_KEY)
+  localStorage.clear()
+  sessionStorage.clear()
+  if (saved === null) return
+
+  let records = saved
+  try {
+    const { pins, hasPublished } = JSON.parse(saved)
+    records = JSON.stringify({ pins, hasPublished })
+  } catch {
+    // Not readable, but not ours to throw away either: keep it as it is.
+  }
+  localStorage.setItem(RECORDS_KEY, records)
 }
 
 /**
@@ -131,16 +155,40 @@ export const useAutonomiStore = defineStore(
       return hash in stalled
     }
 
+    /**
+     * Publishes whose payment started and did not finish, by torrent hash. Not
+     * persisted either, for the same reason: the prepared publish they belong
+     * to dies with the process.
+     */
+    const heldPayments = shallowReactive<Record<string, { quote: PublishQuote; hold: PaymentHold }>>({})
+
+    /** Why this torrent's payment is unfinished, or null. While set, it cannot be published afresh. */
+    function paymentHold(hash: string): PaymentHold | null {
+      return heldPayments[hash]?.hold ?? null
+    }
+
+    /**
+     * Whether this session is paying for or storing a publish, or holds one
+     * that is paid (or may be) and unfinished. A page reload would lose it.
+     */
+    function hasUnfinishedPublish(): boolean {
+      return sessionUploads.size > 0 || Object.keys(stalled).length > 0 || Object.keys(heldPayments).length > 0
+    }
+
     async function runToEnd(hash: string, attempt: () => Promise<PublishOutcome>): Promise<string> {
+      if (sessionUploads.has(hash)) throw new Error('This torrent is already being published')
       markUploading(hash)
       try {
         const { address, costAnt } = await attempt()
         delete stalled[hash]
+        delete heldPayments[hash]
         markPinned(hash, address, costAnt)
         return address
       } catch (error) {
         if (error instanceof PublishStalledError) stalled[hash] = { publishId: error.publishId, costAnt: error.costAnt }
         else delete stalled[hash]
+        if (error instanceof PaymentIncompleteError) heldPayments[hash] = { quote: error.quote, hold: error.hold }
+        else delete heldPayments[hash]
         markInterrupted(hash)
         throw error
       }
@@ -151,10 +199,25 @@ export const useAutonomiStore = defineStore(
      * than the dialog so it survives the dialog closing.
      *
      * Rejects if the publish fails, after marking it `interrupted`; a
-     * `PublishStalledError` leaves it resumable (`canResume`).
+     * `PublishStalledError` leaves it resumable (`canResume`), and a
+     * `PaymentIncompleteError` leaves the payment on hold (`paymentHold`).
+     *
+     * Refuses a torrent this session has already paid for, or may have: a
+     * second quote would be a second payment.
      */
-    function publish(hash: string, quote: PublishQuote): Promise<string> {
+    async function publish(hash: string, quote: PublishQuote): Promise<string> {
+      if (canResume(hash) || paymentHold(hash)) {
+        await cancelPublish(quote).catch(() => {})
+        throw new Error('This torrent already has an unfinished payment, so a new one was not started')
+      }
       return runToEnd(hash, () => completePublish(quote))
+    }
+
+    /** Continue a payment on hold: checks what was sent, then pays only what is certainly unpaid. */
+    async function continuePayment(hash: string): Promise<string> {
+      const held = heldPayments[hash]
+      if (!held) throw new Error('No payment to continue for this torrent')
+      return runToEnd(hash, () => completePublish(held.quote))
     }
 
     /** Finish a stalled publish against the payment already made. */
@@ -228,6 +291,9 @@ export const useAutonomiStore = defineStore(
       publish,
       canResume,
       resume,
+      paymentHold,
+      continuePayment,
+      hasUnfinishedPublish,
       matchesFilter,
       syncFromTorrents,
       $reset: () => {

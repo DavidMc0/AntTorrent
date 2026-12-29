@@ -2,6 +2,7 @@ import { cancelPublish, preparePublish, PublishQuote } from '@/autonomi/autonomi
 import qbit from '@/services/qbit'
 import { useAutonomiNetworkStore } from '@/stores/autonomiNetwork'
 import { useTorrentStore } from '@/stores/torrents'
+import { useAutonomiStore } from '@/stores/useAutonomiStore'
 import { useWalletStore } from '@/stores/wallet'
 import type { TorrentFile } from '@/types/qbit/models'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -21,8 +22,12 @@ export function usePinDetails(hash: string) {
   const torrentStore = useTorrentStore()
   const walletStore = useWalletStore()
   const networkStore = useAutonomiNetworkStore()
+  const autonomiStore = useAutonomiStore()
 
   const torrent = computed(() => torrentStore.getTorrentByHash(hash))
+
+  /** Already paid for, or perhaps paid for, this session: a new quote could be paid twice. */
+  const hasUnfinishedPayment = computed(() => autonomiStore.canResume(hash) || autonomiStore.paymentHold(hash) !== null)
 
   const fileCount = ref<number | null>(null)
   const isFolder = ref(false)
@@ -53,7 +58,7 @@ export function usePinDetails(hash: string) {
   }
 
   async function fetchQuote() {
-    if (!torrent.value || isQuoting.value) return
+    if (!torrent.value || isQuoting.value || hasUnfinishedPayment.value) return
     await release()
     isQuoting.value = true
     quoteError.value = null
@@ -93,5 +98,5 @@ export function usePinDetails(hash: string) {
     { immediate: true }
   )
 
-  return { torrent, fileCount, isFolder, quote, isQuoting, quoteError, quoteFailed, insufficientBalance, fetchQuote, release, take }
+  return { torrent, hasUnfinishedPayment, fileCount, isFolder, quote, isQuoting, quoteError, quoteFailed, insufficientBalance, fetchQuote, release, take }
 }

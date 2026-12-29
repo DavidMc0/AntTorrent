@@ -51,7 +51,8 @@ use tokio::sync::{mpsc, RwLock};
 const BEACON_MARKER: &[u8] = b"ANTTORRENT_PIN_v1";
 
 /// Pending publishes older than this are garbage-collected (and their temp
-/// files removed). Matches `autonomi_ops::PENDING_UPLOAD_TTL`.
+/// files removed), unless their payment has started. Matches
+/// `autonomi_ops::PENDING_UPLOAD_TTL`.
 const PENDING_PUBLISH_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 // ── State ──
@@ -85,6 +86,9 @@ pub struct PendingPublish {
     /// The bundle and the manifest file; removed when the publish ends.
     temp_dir: PathBuf,
     created_at: std::time::Instant,
+    /// Set by `begin_payment`: from then on a payment may exist for this
+    /// publish, so it never expires and is not discarded on request.
+    payment_started: bool,
 }
 
 #[derive(Default)]
@@ -96,15 +100,41 @@ pub struct PublishState {
 }
 
 impl PublishState {
-    async fn gc(&self) {
-        let cutoff = std::time::Instant::now() - PENDING_PUBLISH_TTL;
+    /// Drop publishes prepared more than `PENDING_PUBLISH_TTL` before `now`,
+    /// except those whose payment has started.
+    async fn gc(&self, now: std::time::Instant) {
         self.pending.write().await.retain(|_, p| {
-            let keep = p.created_at > cutoff;
+            // Measured forwards: `now - TTL` panics where the clock starts at
+            // boot (Windows) and the machine has been up for less than the TTL.
+            let keep = p.payment_started || now.saturating_duration_since(p.created_at) < PENDING_PUBLISH_TTL;
             if !keep {
                 remove_temp(&p.temp_dir);
             }
             keep
         });
+    }
+
+    async fn begin_payment(&self, publish_id: &str) -> Result<(), String> {
+        let mut pending = self.pending.write().await;
+        let publish = pending.get_mut(publish_id).ok_or("This publish has expired — start again")?;
+        publish.payment_started = true;
+        Ok(())
+    }
+
+    /// Discard a prepared publish. Once payment has started, only a caller
+    /// certain that `nothing_paid` may; a stalled one is always paid for.
+    async fn discard(&self, publish_id: &str, nothing_paid: bool) -> Result<(), String> {
+        if self.stalled.read().await.contains_key(publish_id) {
+            return Err("This publish is paid for, so it was kept".into());
+        }
+        let mut pending = self.pending.write().await;
+        if pending.get(publish_id).is_some_and(|p| p.payment_started && !nothing_paid) {
+            return Err("This publish may be paid for, so it was kept".into());
+        }
+        if let Some(p) = pending.remove(publish_id) {
+            remove_temp(&p.temp_dir);
+        }
+        Ok(())
     }
 }
 
@@ -425,7 +455,7 @@ pub async fn prepare_publish(
     let client_lock = autonomi.client.read().await;
     let client = client_lock.as_ref().ok_or("Not connected to Autonomi yet")?;
     require_write_ready(client).await?;
-    publish.gc().await;
+    publish.gc(std::time::Instant::now()).await;
 
     let temp_dir = temp_dir_for(&app, &request.publish_id).await?;
     // Sized once per publish from what the machine has free right now.
@@ -516,6 +546,7 @@ pub async fn prepare_publish(
             beacons_new,
             temp_dir,
             created_at: std::time::Instant::now(),
+            payment_started: false,
         },
     );
     Ok(quote)
@@ -891,18 +922,24 @@ pub async fn resume_publish(
     finish_store_job(&app, &autonomi, &publish, publish_id, job).await
 }
 
-/// Abandon a prepared publish (the user cancelled, or payment failed before
-/// anything was paid), or a stalled one the user gave up on. Frees the parked
-/// uploads and deletes the temp files.
+/// The frontend is about to ask the wallet to pay (or to continue paying).
+/// Keeps the publish until it is confirmed, however long that takes, and fails
+/// before anything is paid if it has already expired.
 #[tauri::command]
-pub async fn cancel_publish(publish: tauri::State<'_, PublishState>, publish_id: String) -> Result<(), String> {
-    if let Some(p) = publish.pending.write().await.remove(&publish_id) {
-        remove_temp(&p.temp_dir);
-    }
-    if let Some(job) = publish.stalled.write().await.remove(&publish_id) {
-        remove_temp(&job.temp_dir);
-    }
-    Ok(())
+pub async fn begin_payment(publish: tauri::State<'_, PublishState>, publish_id: String) -> Result<(), String> {
+    publish.begin_payment(&publish_id).await
+}
+
+/// Abandon a prepared publish: the user cancelled, or its payment failed and
+/// the frontend is certain that `nothing_paid`. Frees the parked uploads and
+/// deletes the temp files. Refuses a publish that is, or may be, paid for.
+#[tauri::command]
+pub async fn cancel_publish(
+    publish: tauri::State<'_, PublishState>,
+    publish_id: String,
+    nothing_paid: bool,
+) -> Result<(), String> {
+    publish.discard(&publish_id, nothing_paid).await
 }
 
 #[derive(Serialize)]
@@ -1071,6 +1108,66 @@ fn parse_tx_hashes(tx_hashes: &HashMap<String, String>) -> Result<HashMap<QuoteH
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `PublishState` holding prepared publishes "idle" and "paying", the
+    /// second with its payment started.
+    async fn two_prepared() -> PublishState {
+        let state = PublishState::default();
+        for id in ["idle", "paying"] {
+            state.pending.write().await.insert(
+                id.into(),
+                PendingPublish {
+                    parts: Vec::new(),
+                    manifest_address: [0; 32],
+                    beacon_addresses: Vec::new(),
+                    beacons_new: 0,
+                    temp_dir: std::env::temp_dir().join(format!("anttorrent-no-such-dir-{id}")),
+                    created_at: std::time::Instant::now(),
+                    payment_started: false,
+                },
+            );
+        }
+        state.begin_payment("paying").await.unwrap();
+        state
+    }
+
+    #[test]
+    fn a_publish_being_paid_for_never_expires() {
+        tauri::async_runtime::block_on(async {
+            let state = two_prepared().await;
+            let now = std::time::Instant::now();
+            state.gc(now + PENDING_PUBLISH_TTL / 2).await;
+            assert_eq!(state.pending.read().await.len(), 2);
+
+            state.gc(now + PENDING_PUBLISH_TTL * 10).await;
+            let pending = state.pending.read().await;
+            assert!(pending.contains_key("paying"));
+            assert!(!pending.contains_key("idle"));
+        });
+    }
+
+    #[test]
+    fn payment_cannot_start_on_an_expired_publish() {
+        tauri::async_runtime::block_on(async {
+            let state = two_prepared().await;
+            state.gc(std::time::Instant::now() + PENDING_PUBLISH_TTL * 2).await;
+            assert!(state.begin_payment("idle").await.unwrap_err().contains("expired"));
+            // Continuing a payment starts it again: that must be harmless.
+            assert!(state.begin_payment("paying").await.is_ok());
+        });
+    }
+
+    #[test]
+    fn a_publish_being_paid_for_is_discarded_only_if_nothing_was_paid() {
+        tauri::async_runtime::block_on(async {
+            let state = two_prepared().await;
+            state.discard("idle", false).await.unwrap();
+            assert!(state.discard("paying", false).await.is_err());
+            assert!(state.pending.read().await.contains_key("paying"));
+            state.discard("paying", true).await.unwrap();
+            assert!(state.pending.read().await.is_empty());
+        });
+    }
 
     #[test]
     fn beacon_is_v1_hash_plus_marker() {
