@@ -1,5 +1,6 @@
-import { ConnectionStatus, FilePriority, LogType, PieceState, TorrentOperatingMode, TorrentState } from '@/constants/qbit'
+import { ConnectionStatus, FilePriority, LogType, PieceState, TorrentOperatingMode } from '@/constants/qbit'
 import { ContentLayout, ProxyType, ResumeDataStorageType, StopCondition } from '@/constants/qbit/AppPreferences'
+import { DEMO_CATEGORIES, DEMO_NOW, DEMO_TAGS, demoFiles, demoPeers, demoPieceStates, demoProperties, demoTorrents, demoTrackers } from '@/demo/torrents'
 import type {
   ApplicationVersion,
   AppPreferences,
@@ -19,16 +20,14 @@ import { NetworkInterface } from '@/types/qbit/models/AppPreferences'
 import type { AddTorrentPayload, GetTorrentPayload } from '@/types/qbit/payloads'
 import { AppPreferencesPayload, CreateFeedPayload, LoginPayload } from '@/types/qbit/payloads'
 import type { MaindataResponse, SearchResultsResponse, TorrentPeersResponse } from '@/types/qbit/responses'
-import { faker } from '@faker-js/faker/locale/en'
 import IProvider from './IProvider'
 
+/** Transfer speeds waver by these factors from one poll to the next, so the speed graph has a shape. */
+const SPEED_WAVE = [0.62, 0.7, 0.83, 0.91, 0.88, 0.79, 0.86, 0.97, 1.05, 1.1, 1.04, 0.95, 0.89, 0.94, 1]
+
+/** Serves the browser demo. Fixed data only: the CI screenshots rely on it never changing between runs. */
 export default class MockProvider implements IProvider {
   private static instance: MockProvider
-  private readonly categories = ['', 'ISO', 'Other', 'Movie', 'Music', 'TV']
-  private readonly trackers = ['', ...faker.helpers.multiple(() => faker.internet.url(), { count: 5 })]
-  private static hashes: string[] = Array(parseInt(import.meta.env.VITE_FAKE_TORRENTS_COUNT || 15))
-    .fill('')
-    .map((_, i) => (i + 1).toString(16).padStart(40, '0'))
 
   private constructor() {}
 
@@ -320,7 +319,7 @@ export default class MockProvider implements IProvider {
   /// LogController ///
 
   async getLogs(_0?: number, _1?: LogType): Promise<Log[]> {
-    const timestamp = Math.floor(new Date().getTime() / 1000)
+    const timestamp = DEMO_NOW - 3600
     return this.generateResponse({
       result: [
         {
@@ -940,31 +939,36 @@ export default class MockProvider implements IProvider {
   /// SyncController ///
 
   async getMaindata(rid?: number): Promise<MaindataResponse> {
+    const nextRid = (rid ?? 0) + 1
+    const wave = SPEED_WAVE[(nextRid - 1) % SPEED_WAVE.length]
+    const torrents = demoTorrents()
+    const total = (key: 'dlspeed' | 'upspeed') => torrents.reduce((sum, torrent) => sum + torrent[key], 0)
+
     return this.generateResponse({
       result: {
-        rid: rid ?? 1,
+        rid: nextRid,
         server_state: {
-          alltime_dl: 0,
-          alltime_ul: 0,
-          average_time_queue: 0,
+          alltime_dl: 1_482_000_000_000,
+          alltime_ul: 2_090_000_000_000,
+          average_time_queue: 12,
           connection_status: ConnectionStatus.CONNECTED,
-          dht_nodes: 0,
-          dl_info_data: 0,
-          dl_info_speed: 0,
+          dht_nodes: 386,
+          dl_info_data: 41_300_000_000,
+          dl_info_speed: Math.round(total('dlspeed') * wave),
           dl_rate_limit: 0,
-          free_space_on_disk: 0,
+          free_space_on_disk: 684_000_000_000,
           global_ratio: '1.41',
           queued_io_jobs: 0,
-          queueing: false,
+          queueing: true,
           read_cache_hits: '0',
           read_cache_overload: '0',
-          refresh_interval: 0,
+          refresh_interval: 1500,
           total_buffers_size: 0,
-          total_peer_connections: 0,
+          total_peer_connections: torrents.reduce((sum, torrent) => sum + torrent.num_seeds + torrent.num_leechs, 0),
           total_queued_size: 0,
           total_wasted_session: 0,
-          up_info_data: 0,
-          up_info_speed: 0,
+          up_info_data: 18_700_000_000,
+          up_info_speed: Math.round(total('upspeed') * wave),
           up_rate_limit: 0,
           use_alt_speed_limits: false,
           use_subcategories: false,
@@ -974,83 +978,13 @@ export default class MockProvider implements IProvider {
     })
   }
 
-  async syncTorrentPeers(_: string, rid?: number): Promise<TorrentPeersResponse> {
-    const rndmConnType = () => faker.helpers.arrayElement(['BT', 'μTP', 'WEB'])
-    const rndmCountry = () => faker.location.country()
-    const rndmCountryCode = () => faker.location.countryCode()
-    const rndmSpeed = () => faker.number.int({ min: 0, max: 50_000_000 }) // [0; 50 Mo/s]
-    const rndmData = () => faker.number.int({ min: 0, max: 5_000_000_000 }) // [0; 5 Go]
-
-    const ip1 = faker.internet.ipv4()
-    const port1 = faker.internet.port()
-
-    const ip2 = faker.internet.ipv4()
-    const port2 = faker.internet.port()
-
-    const ip3 = faker.internet.ipv4()
-    const port3 = faker.internet.port()
-
+  async syncTorrentPeers(hash: string, rid?: number): Promise<TorrentPeersResponse> {
     rid = rid ?? 0
     return this.generateResponse({
       result: {
         full_update: true,
         rid: rid + 1,
-        peers: {
-          [`${ip1}:${port1}`]: {
-            client: 'qBittorrent v4.6.2',
-            connection: rndmConnType(),
-            country: rndmCountry(),
-            country_code: rndmCountryCode(),
-            dl_speed: rndmSpeed(),
-            downloaded: rndmData(),
-            files: 'ubuntu-23.10.1-desktop-amd64.iso',
-            flags: 'D',
-            flags_desc: 'dht',
-            ip: ip1,
-            peer_id_client: '-qB4620-',
-            port: port1,
-            progress: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            relevance: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            up_speed: rndmSpeed(),
-            uploaded: rndmData()
-          },
-          [`${ip2}:${port2}`]: {
-            client: 'Tixati 2.84',
-            connection: rndmConnType(),
-            country: rndmCountry(),
-            country_code: rndmCountryCode(),
-            dl_speed: rndmSpeed(),
-            downloaded: rndmData(),
-            files: 'ubuntu/ubuntu-23.10.1-desktop-amd64.iso',
-            flags: 'D ? S H P',
-            flags_desc: 'D = Interested (local) and unchoked (peer)\n? = Not interested (peer) and unchoked (local)\nS = Peer snubbed\nH = Peer from DHT\nP = μTP',
-            ip: ip2,
-            peer_id_client: 'TIX0284-',
-            port: port2,
-            progress: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            relevance: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            up_speed: faker.number.int(50_000_000), // [0; 50 Mo/s]
-            uploaded: rndmData()
-          },
-          [`${ip3}:${port3}`]: {
-            client: 'Deluge/2.1.1 libtorrent/2.0.5.0',
-            connection: rndmConnType(),
-            country: rndmCountry(),
-            country_code: rndmCountryCode(),
-            dl_speed: rndmSpeed(),
-            downloaded: rndmData(),
-            files: 'ubuntu2/ubuntu-23.10.1-desktop-amd64.iso',
-            flags: 'U H X P',
-            flags_desc: 'U = Interested (peer) and unchoked (local)\nH = Peer from DHT\nX = Peer from PEX\nP = μTP',
-            ip: ip3,
-            peer_id_client: '-DE211s-',
-            port: port3,
-            progress: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            relevance: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-            up_speed: rndmSpeed(),
-            uploaded: rndmData()
-          }
-        },
+        peers: demoPeers(hash),
         show_flags: rid <= 0 || undefined
       }
     })
@@ -1059,243 +993,31 @@ export default class MockProvider implements IProvider {
   /// TorrentsController ///
 
   async getTorrents(_?: GetTorrentPayload): Promise<Torrent[]> {
-    const result = MockProvider.hashes.map(hash => {
-      const added_on = faker.date.past().getTime() / 1000
-      const name = faker.system.fileName()
-      const num_complete = faker.number.int({ min: 0, max: 250 })
-      const num_incomplete = faker.number.int({ min: 0, max: 250 })
-      const total_size = faker.number.int({ min: 1_000_000, max: 1_000_000_000_000 }) // [1 Mo; 1 To]
-      const completed = faker.number.int({ min: 0, max: total_size })
-      const tracker = faker.helpers.arrayElement(this.trackers)
-
-      return {
-        added_on,
-        amount_left: faker.number.int({ min: 0, max: total_size }),
-        auto_tmm: faker.datatype.boolean(),
-        availability: faker.number.float({ min: 0, max: 100, multipleOf: 0.01 }),
-        category: faker.helpers.arrayElement(this.categories),
-        completed,
-        completion_on: faker.date.between({ from: added_on, to: Date.now() }).getTime() / 1000,
-        content_path: faker.system.filePath(),
-        dl_limit: faker.number.float({ min: 0, max: 1, multipleOf: 0.01 }),
-        dlspeed: faker.number.int({ min: 0, max: 5_000_000 }), // [0; 5 Mo/s]
-        download_path: faker.system.directoryPath(),
-        downloaded: completed,
-        downloaded_session: completed,
-        eta: faker.number.int({ min: 0, max: 900000 }),
-        f_l_piece_prio: faker.datatype.boolean(),
-        force_start: faker.datatype.boolean(),
-        hash,
-        inactive_seeding_time_limit: -2,
-        infohash_v1: hash,
-        infohash_v2: '',
-        last_activity: faker.number.int({ min: 0, max: 50 }),
-        magnet_uri: `magnet:?xt=urn:btih:${hash}&dn=${name}&tr=${tracker}`,
-        max_inactive_seeding_time: -1,
-        max_ratio: -1,
-        max_seeding_time: -1,
-        name,
-        num_complete,
-        num_incomplete,
-        num_leechs: faker.number.int({ min: 0, max: num_incomplete }),
-        num_seeds: faker.number.int({ min: 0, max: num_complete }),
-        priority: 1,
-        progress: completed / total_size,
-        ratio: 0,
-        ratio_limit: -2,
-        save_path: faker.system.directoryPath(),
-        seeding_time: 0,
-        seeding_time_limit: -2,
-        seen_complete: -3600,
-        seq_dl: faker.datatype.boolean(),
-        size: total_size,
-        state: faker.helpers.enumValue(TorrentState),
-        super_seeding: faker.datatype.boolean(),
-        tags: '',
-        time_active: 0,
-        total_size,
-        tracker,
-        trackers_count: 1,
-        up_limit: 0,
-        uploaded: 0,
-        uploaded_session: 0,
-        upspeed: 0
-      }
-    })
-
-    return this.generateResponse({ result })
+    return this.generateResponse({ result: demoTorrents() })
   }
 
-  async getTorrentTrackers(_: string): Promise<Tracker[]> {
-    return this.generateResponse({
-      result: [
-        {
-          msg: '',
-          num_downloaded: 0,
-          num_leeches: 0,
-          num_peers: 0,
-          num_seeds: 0,
-          status: 2,
-          tier: -1,
-          url: '** [DHT] **'
-        },
-        {
-          msg: '',
-          num_downloaded: 0,
-          num_leeches: 0,
-          num_peers: 0,
-          num_seeds: 0,
-          status: 2,
-          tier: -1,
-          url: '** [PeX] **'
-        },
-        {
-          msg: '',
-          num_downloaded: 0,
-          num_leeches: 0,
-          num_peers: 0,
-          num_seeds: 0,
-          status: 2,
-          tier: -1,
-          url: '** [LSD] **'
-        },
-        {
-          msg: '',
-          num_downloaded: -1,
-          num_leeches: -1,
-          num_peers: -1,
-          num_seeds: -1,
-          status: 1,
-          tier: 0,
-          url: 'https://torrent.ubuntu.com/announce'
-        },
-        {
-          msg: '',
-          num_downloaded: -1,
-          num_leeches: -1,
-          num_peers: -1,
-          num_seeds: -1,
-          status: 1,
-          tier: 1,
-          url: 'https://ipv6.torrent.ubuntu.com/announce'
-        }
-      ]
-    })
+  async getTorrentTrackers(hash: string): Promise<Tracker[]> {
+    return this.generateResponse({ result: demoTrackers(hash) })
   }
 
   async setTorrentName(_0: string, _1: string): Promise<void> {
     return this.generateResponse()
   }
 
-  async getTorrentPieceStates(_: string): Promise<PieceState[]> {
-    return this.generateResponse({ result: new Array(64).fill(PieceState.MISSING) })
+  async getTorrentPieceStates(hash: string): Promise<PieceState[]> {
+    return this.generateResponse({ result: demoPieceStates(hash) })
   }
 
-  async getTorrentFiles(_0: string, _1?: number[]): Promise<TorrentFile[]> {
-    return this.generateResponse({
-      result: [
-        {
-          availability: 1,
-          index: 0,
-          is_seed: false,
-          name: 'ubuntu-23.10.1-desktop-amd64.iso',
-          piece_range: [0, 63],
-          priority: FilePriority.NORMAL,
-          progress: 0,
-          size: 5173995520
-        },
-        {
-          availability: 1,
-          index: 1,
-          is_seed: false,
-          name: 'ubuntu-24.10.1-desktop-amd64.iso',
-          piece_range: [0, 63],
-          priority: FilePriority.NORMAL,
-          progress: 0,
-          size: 5173995520
-        },
-        {
-          availability: 1,
-          index: 2,
-          is_seed: false,
-          name: 'ubuntu/ubuntu-23.10.1-desktop-amd64.iso',
-          piece_range: [0, 63],
-          priority: FilePriority.NORMAL,
-          progress: 0,
-          size: 5173995520
-        },
-        {
-          availability: 1,
-          index: 3,
-          is_seed: false,
-          name: 'ubuntu/ubuntu-24.10.1-desktop-amd64.iso',
-          piece_range: [0, 63],
-          priority: FilePriority.NORMAL,
-          progress: 0,
-          size: 5173995520
-        },
-        {
-          availability: 1,
-          index: 5,
-          is_seed: false,
-          name: 'ubuntu2/ubuntu-23.10.1-desktop-amd64.iso',
-          piece_range: [0, 63],
-          priority: FilePriority.NORMAL,
-          progress: 0,
-          size: 5173995520
-        }
-      ]
-    })
+  async getTorrentFiles(hash: string, indexes?: number[]): Promise<TorrentFile[]> {
+    return this.generateResponse({ result: demoFiles(hash, indexes) })
   }
 
   async getAvailableTags(): Promise<string[]> {
-    return this.generateResponse({ result: [] })
+    return this.generateResponse({ result: [...DEMO_TAGS] })
   }
 
   async getTorrentProperties(hash: string): Promise<TorrentProperties> {
-    return this.generateResponse({
-      result: {
-        addition_date: 1702318609,
-        comment: 'Ubuntu CD releases.ubuntu.com',
-        completion_date: -1,
-        created_by: 'mktorrent 1.1',
-        creation_date: 1697466120,
-        dl_limit: -1,
-        dl_speed: 0,
-        dl_speed_avg: 0,
-        download_path: '',
-        eta: 8640000,
-        hash,
-        infohash_v1: '9ecd4676fd0f0474151a4b74a5958f42639cebdf',
-        infohash_v2: '',
-        is_private: false,
-        last_seen: -1,
-        name: 'ubuntu-23.10.1-desktop-amd64.iso',
-        nb_connections: 0,
-        nb_connections_limit: 100,
-        peers: 0,
-        peers_total: 0,
-        piece_size: 262144,
-        pieces_have: 0,
-        pieces_num: 19738,
-        reannounce: 0,
-        save_path: '/downloads',
-        seeding_time: 0,
-        seeds: 0,
-        seeds_total: 0,
-        share_ratio: 0,
-        time_elapsed: 0,
-        total_downloaded: 0,
-        total_downloaded_session: 0,
-        total_size: 5173995520,
-        total_uploaded: 0,
-        total_uploaded_session: 0,
-        total_wasted: 0,
-        up_limit: -1,
-        up_speed: 0,
-        up_speed_avg: 0
-      }
-    })
+    return this.generateResponse({ result: demoProperties(hash) })
   }
 
   async addTorrents(_0: File[], _1: string, _2: AddTorrentPayload): Promise<void> {
@@ -1412,12 +1134,10 @@ export default class MockProvider implements IProvider {
 
   async getCategories(): Promise<Category[]> {
     return this.generateResponse({
-      result: this.categories
-        .filter(x => x)
-        .map(cat => ({
-          name: cat,
-          savePath: `/downloads/${cat.toLowerCase()}`
-        }))
+      result: DEMO_CATEGORIES.map(cat => ({
+        name: cat,
+        savePath: `/downloads/${cat.toLowerCase()}`
+      }))
     })
   }
 

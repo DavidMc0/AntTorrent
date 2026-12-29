@@ -1,0 +1,19 @@
+{
+  "now": "2026-12-29T12:00:00Z",
+  "hashes": {
+    "sintel": "cb8414acdfa307ad276cdc6406a4501df59a777d",
+    "bigBuckBunny": "feb9e9b2b181a7eae51b65d20c44b817dcd8f10b",
+    "tearsOfSteel": "1d912587e3b494dc4091480de9db365f6c0ebb00",
+    "cosmosLaundromat": "387bdc178be85ac6d7a5975951cd2953aee86a12",
+    "sherlockHolmes": "109f1f85f577c9819edc039bae5542bb91bfdeb1",
+    "ubuntu": "9bbaa8cea9d9fdd7d3959969a8af16d449b6d0a0",
+    "debian": "bd8e14cb9cad3d4fa1fbdf364408d863b6ec0119",
+    "wikipedia": "e580420e26195bc9b2d218d098fa36c5835fb789",
+    "fedora": "a938af65bb0a7b539ccdfbf7d491a256d8ed7776",
+    "arch": "b192fd2ee60ace7d91475ddff4fe95a71ef6b819",
+    "openStreetMap": "d2ec4fbc00d8d89ef8a56c7c05b418f5dfc30a21",
+    "gutenberg": "676738feede45219ed96d4b1e3b6a31dbc1e0281",
+    "apollo": "b417799220414c9474ffc422ff239658d7f3d2bf",
+    "spring": "bf5ecebc60ba255fcbfca35b6abe0d8bb4a56b29"
+  }
+}
