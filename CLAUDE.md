@@ -179,7 +179,18 @@ must not be built. Read it only when you need that detail.
   material in memory; `resume_publish` finishes it at no extra cost. Quitting
   the app abandons it (ant-core's resume handles are not serialisable).
   **"Never lost" is not yet true in every case:** the plan's section 2 lists the
-  gaps, and they must be fixed before mainnet (spec §6.0 D8).
+  gaps, and they must be fixed before mainnet (spec §6.0 D8). Plan PR 4 fixes
+  gaps 1, 2, 3 and 5; PR 7's journal is for 4 and 6, so **quitting still loses
+  an unfinished payment**.
+- **Payment safety rules (plan PR 4, 2026-12-29):**
+  - A payment function in `payment.ts` throws anything other than
+    `PaymentUnknownError` only when that payment certainly did not happen.
+    Unrecognised wallet errors count as unknown.
+  - `autonomiService.ts` keeps a ledger per publish. Never call
+    `cancel_publish` unless every payment is certainly unpaid; Rust refuses too.
+  - Call `begin_payment` before the wallet is asked to pay.
+  - Never call `location.reload()` directly. Use `useReloadGuard`.
+  - Never call `localStorage.clear()` directly. Use `clearLocalSettings`.
 
 **qBittorrent's startup lives in Rust's `setup()` hook, not the frontend.**
 `ensure_qbittorrent_running` is spawned there. ~~Both

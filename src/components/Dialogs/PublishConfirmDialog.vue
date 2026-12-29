@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PinSummary from '@/components/Autonomi/PinSummary.vue'
+import UnfinishedPayment from '@/components/Autonomi/UnfinishedPayment.vue'
 import { useDialog, usePinDetails, usePublishRunner } from '@/composables'
 import { useAutonomiStore, useWalletStore } from '@/stores'
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
@@ -13,6 +14,9 @@ import { useI18n } from 'vue-i18n'
  * The ceremony, all of which must be satisfied before Confirm enables:
  *  - a per-item rights attestation, unticked every time the dialog opens;
  *  - on the user's first ever Publish, typing the confirmation word.
+ *
+ * A torrent with an unfinished payment gets an explanation and a way to finish
+ * it instead: publishing it afresh could pay twice.
  */
 const props = defineProps<{
   guid: string
@@ -36,6 +40,7 @@ const typedOk = computed(() => !needsTypedConfirmation.value || typed.value.trim
 const canConfirm = computed(
   () =>
     !!details.torrent &&
+    !details.hasUnfinishedPayment &&
     walletStore.isConnected &&
     details.quote !== null &&
     !details.insufficientBalance &&
@@ -72,7 +77,11 @@ function close() {
         {{ t('autonomi.dialog.publish.title') }}
       </v-card-title>
 
-      <v-card-text>
+      <v-card-text v-if="details.torrent && details.hasUnfinishedPayment">
+        <UnfinishedPayment :hash="hash" :name="details.torrent.name" @continued="close" />
+      </v-card-text>
+
+      <v-card-text v-else>
         <PinSummary :details="details" />
 
         <v-alert type="warning" variant="tonal" density="compact" class="mb-3">
@@ -100,7 +109,7 @@ function close() {
       <v-card-actions>
         <v-spacer />
         <v-btn @click="close">{{ $t('common.cancel') }}</v-btn>
-        <v-btn color="warning" variant="flat" :disabled="!canConfirm" @click="submit">
+        <v-btn v-if="!details.hasUnfinishedPayment" color="warning" variant="flat" :disabled="!canConfirm" @click="submit">
           {{ t('autonomi.dialog.publish.confirm') }}
         </v-btn>
       </v-card-actions>

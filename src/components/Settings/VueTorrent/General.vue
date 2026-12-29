@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import ImportSettingsDialog from '@/components/Dialogs/ImportSettingsDialog.vue'
+import { useReloadGuard } from '@/composables'
 import { defaultDateFormat, TitleOptions } from '@/constants/vuetorrent'
 import { LOCALES } from '@/locales'
 import { Github } from '@/services/Github'
 import { useAppStore, useDialogStore, useHistoryStore, useVueTorrentStore } from '@/stores'
+import { clearLocalSettings } from '@/stores/useAutonomiStore'
 import { DarkRedesigned, DarkLegacy, LightRedesigned, LightLegacy } from '@/themes'
 import { computed, onBeforeMount, readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,6 +16,7 @@ const appStore = useAppStore()
 const historyStore = useHistoryStore()
 const vueTorrentStore = useVueTorrentStore()
 const dialogStore = useDialogStore()
+const reloadGuard = useReloadGuard()
 
 const github = new Github()
 
@@ -66,9 +69,11 @@ const paginationSize = computed({
 const paginationSizeMessages = computed(() => (vueTorrentStore.paginationSize > 1000 ? t('settings.vuetorrent.general.paginationSize.warning') : ''))
 
 const resetSettings = () => {
-  localStorage.clear()
-  sessionStorage.clear()
-  location.reload()
+  // Also protects the wallet's session, which is in local storage too.
+  if (reloadGuard.holdReload('reset')) return
+
+  clearLocalSettings()
+  reloadGuard.reload('reset')
 }
 
 const downloadSettings = () => {

@@ -37,7 +37,7 @@ Today publishing works only on a local test network (devnet). There is no in-app
 - **Publish:** works on devnet. Everything is stored as a public file. Hybrid manifest: files ≥ 128 MiB are standalone; smaller files go in one tar bundle at `.anttorrent-bundle.tar`. The tracker-less `.torrent` is inside the bundle. The manifest's address is the published address. Entry paths are built from **qBittorrent's** file names, so renaming a torrent or file changes the layout.
 - **Retrieve:** `retrieve_publish` exists in Rust but is not wired to any UI. It downloads everything, does not check the metadata against an infohash, keeps sanitised names, and does not clean up on failure.
 - **Payment:** the frontend pays through the user's WalletConnect wallet. No mainnet publish and no real WalletConnect payment yet.
-- **Payment-safety gaps (must be fixed before mainnet):**
+- **Payment-safety gaps (must be fixed before mainnet).** PR 4 (29 Dec 2026) addresses 1, 2, 3 and 5. Gaps 4 and 6 wait for PR 7:
   1. If a later payment transaction fails, or a receipt wait times out, the code treats it as "nothing paid" and discards the prepared publish (`autonomiService.ts:229-239`, `payment.ts:117-149`).
   2. Saving Settings reloads the page (`Settings.vue:60-68`); so do importing settings (`ImportSettingsDialog.vue:40`) and first setting a backend URL (`Settings.vue:71`).
   3. "Reset settings" calls `localStorage.clear()` (`General.vue:68-72`), wiping the only record of paid publishes.

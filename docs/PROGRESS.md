@@ -24,6 +24,14 @@ older entry on this page disagrees, this one wins.
   compact table as the default view.
 - **Payment safety first:** the six gaps in the plan's section 2 must be fixed
   before mainnet. A Tauri-free Rust core comes before the format work.
+  - **2026-12-29, PR 4 (`fix/payment-safety-hotfix`)** covers gaps 1, 2, 3 and
+    5: Continue payment, no reload during an unfinished publish, reset keeps
+    publish records, and no expiry once payment starts. Not yet run on a devnet
+    or with a real wallet.
+  - **Left for PR 7:** gaps 4 and 6 (durable records, and finishing a paid
+    publish after a restart), and settling a payment the wallet never reported.
+  - **Also open:** if ant-core rejects a paid publish outright while storing,
+    its payment material is lost, as before.
 - **Two facts found while planning:**
   - "Add stopped" does nothing today. The Add dialog sends `paused`, and
     qBittorrent 5.2.2 reads only `stopped`.

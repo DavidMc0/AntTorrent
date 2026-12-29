@@ -903,6 +903,7 @@ pub fn run() {
             autonomi_ops::retry_autonomi_client,
             autonomi_ops::get_connection_status,
             publish_ops::prepare_publish,
+            publish_ops::begin_payment,
             publish_ops::confirm_publish,
             publish_ops::resume_publish,
             publish_ops::cancel_publish,

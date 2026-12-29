@@ -1,4 +1,4 @@
-import { PublishQuote, PublishStalledError } from '@/autonomi/autonomiService'
+import { PaymentIncompleteError, PublishQuote, PublishStalledError } from '@/autonomi/autonomiService'
 import { useAutonomiStore } from '@/stores'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue3-toastify'
@@ -17,15 +17,22 @@ export function usePublishRunner() {
       .then(() => toast.success(t('autonomi.toast.published', { name })))
       .catch(error => {
         const message = error instanceof Error ? error.message : String(error)
-        const key = error instanceof PublishStalledError ? 'autonomi.toast.stalled' : 'autonomi.toast.failed'
-        toast.error(t(key, { name, error: message }), { autoClose: false })
+        toast.error(t(messageKey(error), { name, error: message }), { autoClose: false })
       })
+  }
+
+  function messageKey(error: unknown): string {
+    if (error instanceof PublishStalledError) return 'autonomi.toast.stalled'
+    if (error instanceof PaymentIncompleteError) return `autonomi.payment.${error.hold}.toast`
+    return 'autonomi.toast.failed'
   }
 
   return {
     /** Pay and store; resolves in the background. */
     publish: (hash: string, name: string, quote: PublishQuote) => report(autonomiStore.publish(hash, quote), name),
     /** Finish a stalled publish against the payment already made. */
-    resume: (hash: string, name: string) => report(autonomiStore.resume(hash), name)
+    resume: (hash: string, name: string) => report(autonomiStore.resume(hash), name),
+    /** Check and continue a payment on hold; asks only for what is certainly unpaid. */
+    continuePayment: (hash: string, name: string) => report(autonomiStore.continuePayment(hash), name)
   }
 }
