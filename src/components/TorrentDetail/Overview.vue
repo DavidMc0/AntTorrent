@@ -191,7 +191,7 @@ onUnmounted(async () => {
           <v-row>
             <v-col cols="6">
               <div>{{ $t('torrent.properties.state') }}:</div>
-              <v-chip :variant="shouldShowColoredChips ? 'flat' : 'text'" :color="torrentStateColor">{{ $t(`torrent.state.${torrent.state}`) }}</v-chip>
+              <v-chip :variant="shouldShowColoredChips ? 'flat' : 'text'" :color="torrentStateColor" :title="torrent.stateTooltip">{{ torrent.stateString }}</v-chip>
             </v-col>
             <v-col cols="6">
               <div>{{ $t('torrent.properties.category') }}:</div>

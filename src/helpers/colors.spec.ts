@@ -8,7 +8,8 @@ test('helpers/colors/getColorFromName', () => {
 })
 
 test('helpers/colors/getRatioColor', () => {
-  expect(getRatioColor(0)).toBe('text-ratio-bad')
+  expect(getRatioColor(0)).toBe('')
+  expect(getRatioColor(0.01)).toBe('text-ratio-bad')
   expect(getRatioColor(0.4)).toBe('text-ratio-bad')
   expect(getRatioColor(0.5)).toBe('text-ratio-almost')
   expect(getRatioColor(0.9)).toBe('text-ratio-almost')

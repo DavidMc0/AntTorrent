@@ -1,17 +1,18 @@
+import { normaliseTorrentState, torrentStatuses } from '@/constants/vuetorrent'
 import { formatEta, getDomainBody } from '@/helpers'
 import { Torrent as QbitTorrent } from '@/types/qbit/models'
 import { Torrent } from '@/types/vuetorrent'
 import { useI18n } from 'vue-i18n'
 
-type StaticTorrent = Omit<Torrent, 'avgDownloadSpeed' | 'avgUploadSpeed' | 'globalSpeed' | 'globalVolume' | 'stateString'>
+type StaticTorrent = Omit<Torrent, 'avgDownloadSpeed' | 'avgUploadSpeed' | 'globalSpeed' | 'globalVolume' | 'stateString' | 'stateTooltip'>
 
 export function useTorrentBuilder() {
-  const { t } = useI18n()
+  const { t, te } = useI18n()
 
   const computedValues = ['avgDownloadSpeed', 'avgUploadSpeed', 'globalSpeed', 'globalVolume', 'priority']
 
   function buildFromQbit(data: QbitTorrent): Torrent {
-    return buildTorrent({
+    return buildTorrent(data.state, {
       added_on: data.added_on,
       amount_left: data.amount_left,
       auto_tmm: data.auto_tmm,
@@ -48,7 +49,7 @@ export function useTorrentBuilder() {
       seen_complete: data.seen_complete,
       seq_dl: data.seq_dl,
       size: data.size,
-      state: data.state,
+      state: normaliseTorrentState(data.state),
       super_seeding: data.super_seeding,
       tags: data.tags.length > 0 ? data.tags.split(', ').map(t => t.trim()) : [],
       time_active: data.time_active,
@@ -63,7 +64,7 @@ export function useTorrentBuilder() {
     })
   }
 
-  function buildTorrent(data: StaticTorrent): Torrent {
+  function buildTorrent(rawState: string, data: StaticTorrent): Torrent {
     // @ts-expect-error: Type is missing the following properties from type 'Torrent': ...
     return Object.freeze({
       ...data,
@@ -82,7 +83,12 @@ export function useTorrentBuilder() {
         return data.downloaded + data.uploaded
       },
       get stateString() {
-        return t(`torrent.state.${data.state}`)
+        // Other languages keep VueTorrent's translated states until they have ours.
+        const key = `autonomi.status.${torrentStatuses[data.state]}`
+        return te(key) ? t(key) : t(`torrent.state.${data.state}`)
+      },
+      get stateTooltip() {
+        return t('autonomi.status.tooltip', { state: rawState })
       }
     })
   }

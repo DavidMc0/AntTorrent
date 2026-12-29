@@ -135,7 +135,7 @@ function toggleSelectMode() {
     <v-tooltip :text="t('dashboard.toggleSortOrder')" location="top">
       <template v-slot:activator="{ props }">
         <v-btn
-          :icon="sortOptions.reverseOrder ? 'mdi-arrow-up-thin' : 'mdi-arrow-down-thin'"
+          :icon="sortOptions.reverseOrder ? 'mdi-arrow-down-thin' : 'mdi-arrow-up-thin'"
           v-bind="props"
           variant="plain"
           @click="sortOptions.reverseOrder = !sortOptions.reverseOrder" />

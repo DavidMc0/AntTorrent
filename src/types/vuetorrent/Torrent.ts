@@ -38,7 +38,10 @@ export default interface Torrent {
   seq_dl: boolean
   size: number
   state: TorrentState
+  /** Plain label for `state` */
   stateString: string
+  /** Names the state exactly as qBittorrent reports it */
+  stateTooltip: string
   super_seeding: boolean
   tags: string[]
   time_active: number
