@@ -1,10 +1,10 @@
 [package]
-name = "ant-gui"
+name = "anttorrent"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "ant_gui_lib"
+name = "anttorrent_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]

@@ -618,7 +618,7 @@ fn get_default_download_dir() -> Result<String, String> {
 /// Writes a tiny sentinel, fsyncs it, then deletes it. Returns Ok(()) on
 /// success; on failure returns the raw OS error message prefixed with the
 /// path so the UI can surface it directly. The sentinel filename is fixed
-/// (`.ant-gui-write-probe`) so a crash mid-probe leaves at most one stray
+/// (`.anttorrent-write-probe`) so a crash mid-probe leaves at most one stray
 /// file rather than collision-suffixed garbage.
 #[tauri::command]
 fn probe_writable(path: String) -> Result<(), String> {
@@ -627,14 +627,14 @@ fn probe_writable(path: String) -> Result<(), String> {
     if !dir.is_dir() {
         return Err(format!("{path}: not a directory"));
     }
-    let probe = dir.join(".ant-gui-write-probe");
+    let probe = dir.join(".anttorrent-write-probe");
     let result: std::io::Result<()> = (|| {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
             .open(&probe)?;
-        f.write_all(b"ant-gui write probe")?;
+        f.write_all(b"anttorrent write probe")?;
         f.sync_all()?;
         Ok(())
     })();
@@ -784,7 +784,7 @@ pub fn run() {
     // Override at runtime with the standard `RUST_LOG` env var, e.g.
     // `RUST_LOG=ant_core=debug,ant_node=info` for deeper investigation.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        tracing_subscriber::EnvFilter::new("ant_core=info,ant_node=warn,ant_gui=info,warn")
+        tracing_subscriber::EnvFilter::new("ant_core=info,ant_node=warn,anttorrent=info,warn")
     });
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)

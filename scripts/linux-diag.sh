@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ant-gui Linux diagnostic. Run on a reporter's machine and paste the
+# AntTorrent Linux diagnostic. Run on a reporter's machine and paste the
 # output back into the issue. All commands are read-only.
 #
 # Targets the class of errors where GVfs / GIO / libcurl modules fail
@@ -13,12 +13,12 @@ cat /etc/os-release
 
 echo
 echo '== binary path =='
-BIN="$(readlink -f "$(which ant-gui 2>/dev/null)")"
+BIN="$(readlink -f "$(which anttorrent 2>/dev/null)")"
 if [ -n "$BIN" ]; then
     echo "$BIN"
     file "$BIN"
 else
-    echo '(ant-gui not on PATH)'
+    echo '(anttorrent not on PATH)'
 fi
 
 echo
@@ -45,7 +45,7 @@ apt policy libglib2.0-0 libcurl3-gnutls libnghttp2-14 2>/dev/null
 
 echo
 echo '== app config dir =='
-ls -la ~/.config/autonomi/ant-gui/ 2>/dev/null || echo '(no config dir yet)'
+ls -la ~/.config/AntTorrent/ 2>/dev/null || echo '(no config dir yet)'
 
 echo
 echo '== please also answer in plain text =='
