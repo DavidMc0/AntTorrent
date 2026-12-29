@@ -13,7 +13,7 @@ AntTorrent is a Windows desktop BitTorrent client (a VueTorrent fork inside Taur
 
 The product has two milestones:
 
-1. **Client-only preview (formal milestone).** A clean, uncluttered, pleasant Windows torrent client with publishing hidden. It tests the installer, tray, magnet links and everyday experience with ordinary BitTorrent users before any money or wallet is involved. **Ask Autonomi about the ant-ui licence now**, because the answer depends on someone else.
+1. **Client-only preview (formal milestone).** A clean, uncluttered, pleasant Windows torrent client with publishing hidden. It tests the installer, tray, magnet links and everyday experience with ordinary BitTorrent users before any money or wallet is involved. ~~**Ask Autonomi about the ant-ui licence now**, because the answer depends on someone else.~~ **Resolved (David, 29 Dec 2026):** no permission is needed from Autonomi, as long as ant-ui is properly attributed.
 2. **Publish and recover, then beta.** A user can publish a completed torrent, seeing the cost first and paying from their own wallet, without risk of paying and losing the publish; copy a share link; and anyone with the **share link** can recover the torrent with zero seeders, verified by qBittorrent, and start seeding.
 
 Today publishing works only on a local test network (devnet). There is no in-app download and no share link. Recovery needs the share link, because a beacon only signals that a publish may exist and carries no address.
@@ -28,7 +28,7 @@ Today publishing works only on a local test network (devnet). There is no in-app
 | 4 | Autonomi lookup (R8a) | **On request only, never for private torrents** | Spec R8a must be updated |
 | 5 | Public naming | **"Permanent copy"**, with **"Publish"** as the verb | |
 | 6 | Default view | **Compact table** | |
-| 7 | Client-only preview | **Formal milestone**; ask about the ant-ui licence immediately | |
+| 7 | Client-only preview | **Formal milestone**; ~~ask about the ant-ui licence immediately~~ | Licence resolved by David on 29 Dec 2026: no permission needed, attribution required |
 
 ---
 
@@ -153,7 +153,7 @@ Tags: **(a)** cloud agent, reviewable from a phone; **(b)** written remotely, Da
 | 9 | WP3 Tauri-free Rust core and headless devnet test | (a) | Publish |
 | 10 | WP6a Add dialog redesign, non-blocking Add, fix "add stopped" | (b) | Preview |
 | 11 | WP9b Tray, associations, notifications, single-screen first run, start-up error screen | (b) | Preview |
-| — | **Client-only preview** (licence confirmation, signed or unsigned installer check by David) | (c) | Preview |
+| — | **Client-only preview** (~~licence confirmation~~ resolved 29 Dec 2026; signed or unsigned installer check by David) | (c) | Preview |
 | 12 | WP4 Format v1 | (b) | Publish |
 | 13 | WP5 Reader and recovery in Rust | (b) | Publish |
 | 14 | WP6 Share link and recovery UI | (b) | Publish |
@@ -218,7 +218,7 @@ Needs PRs 1–3, 5, 6, 8, 10 and 11.
 - **PR 8 (WP9a-2):** open file and Show in folder (opener plugin already permitted); safe removal dialog; make the existing drop overlay work in Tauri (set `dragDropEnabled: false` if that is the cause **[unverified]**, test on PC); restore scroll position when returning to the list; **stop starting the `ant` daemon at launch** (`lib.rs:857-864`).
 - **PR 10 (WP6a):** two-step Add dialog with non-blocking Add and file selection; wrap `fetchMetadata`/`parseMetadata`; fix "add stopped" by sending `stopped`, with a test.
 - **PR 11 (WP9b):** tray and close-to-tray choice; optional magnet/.torrent associations and handling links from a second launch; completion notifications; single-screen first run; optional Start with Windows (off); start-up error screen only if qBittorrent fails; Autonomi failures shown quietly.
-- **Preview release:** licence confirmation from Autonomi; installer built and checked by David; upgrade and uninstall tested, including with a daemon left by an earlier build; simple test with two or three ordinary users: install, add a magnet, choose files, find the download, close to tray, without help.
+- **Preview release:** ~~licence confirmation from Autonomi~~ (resolved 29 Dec 2026: attribution only); installer built and checked by David; upgrade and uninstall tested, including with a daemon left by an earlier build; simple test with two or three ordinary users: install, add a magnet, choose files, find the download, close to tray, without help.
 
 ### Publish and recover
 
@@ -246,7 +246,7 @@ Needs PRs 1–3, 5, 6, 8, 10 and 11.
 - Cost: PROGRESS records about 0.07 ANT per chunk from one mainnet quote; check early.
 - Payment edge cases on real WalletConnect are untested.
 - A daemon left running by an earlier build may still block upgrades or uninstalls.
-- Headless devnet in CI may not work; licence confirmation outstanding; unsigned installers trigger SmartScreen; local drift on David's PC not checked.
+- Headless devnet in CI may not work; ~~licence confirmation outstanding~~ (resolved 29 Dec 2026); unsigned installers trigger SmartScreen; local drift on David's PC not checked.
 - Scope: spare-time project; WP9c can slip past beta.
 
 **Open questions for David**
@@ -272,3 +272,4 @@ Needs PRs 1–3, 5, 6, 8, 10 and 11.
 - **Claude Code round 4** (29 Dec 2026, same session): reviewed Gemini's points; agreed with most, modified the daemon implementation and exit rule, and rejected path-first matching in favour of padding-aware index matching; found the ignored "add stopped" parameter and the `setLocation` move problem.
 - **Final** (this document): integrates Gemini's review and round 4, with the decisions locked.
 - **David's decision** (29 Dec 2026, 16:23 GMT): daemon exit rule resolved as recorded in section 9; the reserved `.anttorrent` folder name remains open.
+- **David's decision** (29 Dec 2026): no permission is needed from Autonomi for ant-ui, as long as it is properly attributed. The licence question no longer blocks the preview.

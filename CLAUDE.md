@@ -44,7 +44,10 @@ these are not built yet. The plan's section 6 lists the PRs that build them.
 5. **Public name: "permanent copy"**; the verb is **"Publish"**.
 6. **The compact table is the default view.** List and grid stay available.
 7. **The client-only preview is a formal milestone**, with publishing hidden.
-   Ask Autonomi about the ant-ui licence now.
+   ~~Ask Autonomi about the ant-ui licence now.~~ **Resolved 2026-12-29
+   (owner):** no permission is needed from Autonomi for ant-ui, as long as it
+   is properly attributed. Keep the credits in `README.md` and
+   `THIRD_PARTY_NOTICES.md`; the installer ships the notices and `LICENSE`.
 8. **Payment safety comes first:** the gaps in the plan's section 2 must be
    fixed before any mainnet publish.
 9. **A Tauri-free Rust core comes early** (plan PR 9), before format v1.
@@ -389,7 +392,10 @@ is in `docs/PROGRESS.md`.
 - **Licensing is over-determined, not in doubt.** `self_encryption` is GPL-3.0,
   so statically linking the Autonomi client stack makes any distributed binary a
   combined GPLv3 work — independently of the GPL-3.0 we already inherit from
-  VueTorrent. Ship the notices. This does **not** resolve the ant-ui grant (§9.7).
+  VueTorrent. Ship the notices. (2026-12-29: `self_encryption` 0.36.2, the
+  version used here, is MIT or Apache-2.0. We stay GPL-3.0 through VueTorrent
+  and ant-ui.) ~~This does **not** resolve the ant-ui grant (§9.7).~~ The ant-ui
+  question is resolved: no permission needed, attribution required (§9.7).
 - ~~Known-good ant-core pin elsewhere: 0.5.1, rev `81a0a24`~~ — superseded.
   We moved straight to **ant-core 0.10.0** (2026-09-27, owner decision): on 0.5.x
   an external-signer Merkle upload was capped at ~1 GiB and could report a

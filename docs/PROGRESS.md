@@ -29,7 +29,10 @@ older entry on this page disagrees, this one wins.
     qBittorrent 5.2.2 reads only `stopped`.
   - qBittorrent's file index skips padding files. Files are matched by that
     index plus the file count and every size, not by path and size.
-- **Ask Autonomi about the ant-ui licence now** (§9.7); the preview waits on it.
+- ~~**Ask Autonomi about the ant-ui licence now** (§9.7); the preview waits on
+  it.~~ **Resolved 2026-12-29 (owner):** no permission is needed, as long as
+  ant-ui is properly attributed. The credits are in `README.md` and
+  `THIRD_PARTY_NOTICES.md`. The preview no longer waits on this.
 - ⚠ **Still open:** whether to keep reserving the `.anttorrent` folder name.
   The owner decides before mainnet.
 
@@ -87,8 +90,8 @@ Dependabot alerts and private vulnerability reporting on. Spec §6.0 gained
 (superseded 2026-12-29: only when the user asks, never for private torrents).
 
 **Before the first downloadable build**, not before going public:
-- Get Autonomi's one-line confirmation of ant-ui's licence (§9.7). (2026-12-29:
-  ask now, as the client-only preview depends on the answer.)
+- ~~Get Autonomi's one-line confirmation of ant-ui's licence (§9.7).~~ Resolved
+  2026-12-29 (owner): no permission needed, attribution required.
 - ~~The Windows program is still called `ant-gui.exe`, the same name as the
   official app's.~~ Renamed to `anttorrent.exe` on 2026-12-29.
 
@@ -218,7 +221,8 @@ bind. Where older notes below cite "the resolved block in §6", look there.
     profile, and a new password whenever the config has none.
 - **Licence (§9.7):** ant-ui gained MIT / Apache-2.0 files on 2026-08-07. That
   is after our fork point, and its README still says GPL-3.0; all three are
-  GPL-3.0 compatible. Get a one-line confirmation from Autonomi.
+  GPL-3.0 compatible. ~~Get a one-line confirmation from Autonomi.~~ (Resolved
+  2026-12-29: not needed, but attribution is.)
 - `updater_channel.rs` pointed at ant-ui's GitHub releases. Fixed 2026-12-11.
 
 ## 2026-11-16 — `multibatch` run, and the Merkle finding pinned down (no code changed)
@@ -1156,10 +1160,14 @@ and will mislead future sessions.
 settled. Keep the `LICENSE` file and VueTorrent's copyright notices, and
 publish source for any distributed build.
 
-**Still open:** `ant-ui` (the whole of `src-tauri/`) ships **no licence file**.
+**ant-ui: resolved 2026-12-29 (owner).** No permission is needed from Autonomi,
+as long as ant-ui is properly attributed (`README.md`,
+`THIRD_PARTY_NOTICES.md`). The earlier concern, kept for context:
+
+~~**Still open:**~~ `ant-ui` (the whole of `src-tauri/`) ships **no licence file**.
 That is a separate problem the GPL decision does not solve — you cannot
 relicense someone else's code, and a GPL-2-only grant would be outright
-incompatible. Settle with WithAutonomi **before the first distributed build**.
+incompatible. ~~Settle with WithAutonomi **before the first distributed build**.~~
 
 ## Live experiment — STOPPED (node2 removed by the owner before 2026-11-07; see that day's entry)
 
